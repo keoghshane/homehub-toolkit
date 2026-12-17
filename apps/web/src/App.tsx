@@ -3,6 +3,18 @@ import { describeApiError, fetchHealth, fetchRunById, fetchRuns } from './api/cl
 import type { HealthResponse, OperatorSettings, RunDetail, RunSummary } from './api/types';
 import { BackupsPanel } from './components/BackupsPanel';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
+import {
+  ActivityIcon,
+  BarChart3Icon,
+  BrandMarkIcon,
+  ClockIcon,
+  HomeIcon,
+  ImageIcon,
+  LayersIcon,
+  RefreshCwIcon,
+  RotateCcwIcon,
+  SettingsIcon,
+} from './components/Icons';
 import { OverviewPanel, type NavSection } from './components/OverviewPanel';
 import { PreflightPanel } from './components/PreflightPanel';
 import { RunsPanel } from './components/RunsPanel';
@@ -46,7 +58,7 @@ function getTargetLabel(templateDir: string): string {
   }
   const parts = trimmed.split('/').filter(Boolean);
   const tail = parts[parts.length - 1] ?? trimmed;
-  return `${tail} · Local administration`;
+  return `${tail} • Local administration`;
 }
 
 export function App() {
@@ -125,78 +137,94 @@ export function App() {
     <div className="ops-layout">
       <aside className="sidebar" aria-label="Operator Navigation">
         <div className="sidebar-brand">
-          <div className="brand-name">HomeHub Toolkit</div>
-          <div className="brand-sub">Local operator console</div>
+          <BrandMarkIcon size={30} className="brand-mark" />
+          <div className="brand-title">
+            <span>HomeHub</span>
+            <span>Toolkit</span>
+          </div>
         </div>
 
-        <nav className="nav-section" aria-label="Primary Views">
-          <div className="nav-section-label">Operations</div>
+        <nav className="sidebar-nav" aria-label="Primary Views">
           <button
             type="button"
             className={`nav-item ${activeNav === 'overview' ? 'nav-item-active' : ''}`}
             onClick={() => setActiveNav('overview')}
           >
+            <span className="nav-icon">
+              <HomeIcon size={18} />
+            </span>
             <span>Overview</span>
           </button>
+
           <button
             type="button"
             className={`nav-item ${activeNav === 'deployment' ? 'nav-item-active' : ''}`}
             onClick={() => setActiveNav('deployment')}
           >
+            <span className="nav-icon">
+              <LayersIcon size={18} />
+            </span>
             <span>Deployment</span>
           </button>
+
           <button
             type="button"
             className={`nav-item ${activeNav === 'backups' ? 'nav-item-active' : ''}`}
             onClick={() => setActiveNav('backups')}
           >
+            <span className="nav-icon">
+              <RotateCcwIcon size={18} />
+            </span>
             <span>Backups &amp; Recovery</span>
           </button>
+
           <button
             type="button"
             className={`nav-item ${activeNav === 'diagnostics' ? 'nav-item-active' : ''}`}
             onClick={() => setActiveNav('diagnostics')}
           >
+            <span className="nav-icon">
+              <ActivityIcon size={18} />
+            </span>
             <span>Diagnostics</span>
           </button>
+
           <button
             type="button"
             className={`nav-item ${activeNav === 'runs' ? 'nav-item-active' : ''}`}
             onClick={() => setActiveNav('runs')}
           >
+            <span className="nav-icon">
+              <ClockIcon size={18} />
+            </span>
             <span>Run History</span>
           </button>
+
+          <div className="nav-item-disabled" aria-disabled="true" title="Coming later">
+            <span className="nav-icon">
+              <ImageIcon size={18} />
+            </span>
+            <span>Photo Migration</span>
+          </div>
+
+          <div className="nav-item-disabled" aria-disabled="true" title="Coming later">
+            <span className="nav-icon">
+              <BarChart3Icon size={18} />
+            </span>
+            <span>Budget Assistant</span>
+          </div>
+
           <button
             type="button"
             className={`nav-item ${activeNav === 'settings' ? 'nav-item-active' : ''}`}
             onClick={() => setActiveNav('settings')}
           >
+            <span className="nav-icon">
+              <SettingsIcon size={18} />
+            </span>
             <span>Settings</span>
           </button>
         </nav>
-
-        <div className="nav-section" aria-label="Planned Workflow Tools">
-          <div className="nav-section-label">Workflow tools</div>
-          <div className="nav-item-disabled" aria-disabled="true">
-            <span>Photo Migration</span>
-            <span className="pill pill-skip">Coming later</span>
-          </div>
-          <div className="nav-item-disabled" aria-disabled="true">
-            <span>Budget Assistant</span>
-            <span className="pill pill-skip">Coming later</span>
-          </div>
-        </div>
-
-        <div className="sidebar-footer">
-          <div className="muted">Loopback API bind</div>
-          <div className="mono">{health ? `${health.bindHost}:4310` : '127.0.0.1:4310'}</div>
-          <div className="muted" style={{ marginTop: '4px' }}>
-            Pinned template
-          </div>
-          <div className="mono">
-            {health ? `${health.compatibleTemplateVersion} / 37a5007` : 'v1.1.1 / 37a5007'}
-          </div>
-        </div>
       </aside>
 
       <div className="main-column">
@@ -208,31 +236,31 @@ export function App() {
 
           <div className="header-meta">
             {health?.diagnosticsRunning ? (
-              <StatusPill status="warn" label="Diagnostics Locked" />
+              <StatusPill status="warn" label="Diagnostics locked" />
             ) : null}
 
-            <span className="meta-chip">
-              <strong className="mono">{health ? `v${health.version}` : 'v0.1.3'}</strong>
-            </span>
+            <span className="header-version">{health ? `v${health.version}` : 'v0.1.3'}</span>
 
             {healthLoading && !health ? (
-              <StatusPill status="neutral" label="Checking..." />
+              <StatusPill status="neutral" label="Checking..." icon="dot" />
             ) : serverOnline ? (
-              <StatusPill status="pass" label="Online" />
+              <StatusPill status="pass" label="Online" icon="dot" />
             ) : (
-              <StatusPill status="fail" label="Offline" />
+              <StatusPill status="fail" label="Offline" icon="dot" />
             )}
 
             <button
-              className="btn btn-secondary btn-sm"
+              className="icon-btn"
               type="button"
+              title="Refresh"
+              aria-label="Refresh"
               onClick={() => {
                 void refreshHealth();
                 void refreshOverviewData();
               }}
               disabled={healthLoading}
             >
-              {healthLoading ? 'Checking...' : 'Refresh'}
+              <RefreshCwIcon size={15} className={healthLoading ? 'spin' : undefined} />
             </button>
           </div>
         </header>
@@ -242,7 +270,7 @@ export function App() {
             <div className="banner banner-fail" role="alert">
               <div className="banner-header">
                 <span className="banner-title">{healthError.title}</span>
-                <span className="pill pill-fail">{healthError.errorCode}</span>
+                <StatusPill status="fail" label={healthError.errorCode} icon="none" />
               </div>
               <div className="banner-body">
                 {healthError.detail} Make sure <code>apps/server</code> is running on{' '}

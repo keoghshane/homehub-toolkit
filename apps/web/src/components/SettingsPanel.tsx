@@ -1,4 +1,6 @@
 import type { HealthResponse, OperatorSettings } from '../api/types';
+import { ActivityIcon, LayersIcon, MonitorIcon, ShieldCheckIcon } from './Icons';
+import { StatusPill } from './StatusPill';
 
 export function SettingsPanel({
   settings,
@@ -20,15 +22,15 @@ export function SettingsPanel({
     parsedMaxAge !== undefined && (!Number.isFinite(parsedMaxAge) || parsedMaxAge <= 0);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
       <section className="card" aria-label="Target Environment Settings">
         <div className="card-header">
-          <div>
-            <h2 className="card-title">Target &amp; Runner Settings</h2>
-            <div className="card-subtitle">
-              Single source of truth used by Deployment, Backups &amp; Recovery, and Diagnostics. Stored in browser{' '}
-              <code>localStorage</code> with zero secrets.
-            </div>
+          <div className="card-title-row">
+            <h2 className="card-title">Target &amp; runner settings</h2>
+          </div>
+          <div className="card-subtitle">
+            Single source of truth used by Deployment, Backups &amp; Recovery, and Diagnostics. Stored in browser{' '}
+            <code>localStorage</code> with zero secrets.
           </div>
         </div>
 
@@ -72,7 +74,7 @@ export function SettingsPanel({
             <label className="field" style={{ maxWidth: '240px', flex: '1 1 200px' }}>
               <span className="field-label">Backup Max Age Hours (optional)</span>
               <input
-                className="input input-mono"
+                className="input input-mono tabular-nums"
                 type="number"
                 min={1}
                 step={1}
@@ -85,7 +87,7 @@ export function SettingsPanel({
             <label className="field" style={{ maxWidth: '240px', flex: '1 1 200px' }}>
               <span className="field-label">Diagnostics Timeout ms (optional)</span>
               <input
-                className="input input-mono"
+                className="input input-mono tabular-nums"
                 type="number"
                 min={1}
                 step={1000}
@@ -123,27 +125,37 @@ export function SettingsPanel({
 
       <section className="card" aria-label="Server and Compatibility Information">
         <div className="card-header">
-          <div>
-            <h2 className="card-title">Server &amp; Compatibility</h2>
-            <div className="card-subtitle">
-              Read-only runtime constraints enforced by <code>apps/server</code> and <code>packages/core</code>.
-            </div>
+          <div className="card-title-row">
+            <h2 className="card-title">Server &amp; compatibility</h2>
+          </div>
+          <div className="card-subtitle">
+            Read-only runtime constraints enforced by <code>apps/server</code> and <code>packages/core</code>.
           </div>
         </div>
 
         <div className="status-rows">
           <div className="status-row">
-            <div>
-              <div className="status-row-title">Loopback API bind</div>
-              <div className="status-row-desc">Hard-bound to IPv4 loopback; non-loopback host overrides disabled</div>
+            <div className="status-row-main">
+              <span className="status-row-icon">
+                <MonitorIcon size={18} />
+              </span>
+              <div>
+                <div className="status-row-title">Loopback API bind</div>
+                <div className="status-row-desc">Hard-bound to IPv4 loopback; non-loopback host overrides disabled</div>
+              </div>
             </div>
-            <span className="mono">{health ? `${health.bindHost}:4310` : '127.0.0.1:4310'}</span>
+            <span className="mono tabular-nums">{health ? `${health.bindHost}:4310` : '127.0.0.1:4310'}</span>
           </div>
 
           <div className="status-row">
-            <div>
-              <div className="status-row-title">Pinned template compatibility</div>
-              <div className="status-row-desc">Target release &amp; commit audited in COMPATIBILITY.md</div>
+            <div className="status-row-main">
+              <span className="status-row-icon">
+                <LayersIcon size={18} />
+              </span>
+              <div>
+                <div className="status-row-title">Pinned template compatibility</div>
+                <div className="status-row-desc">Target release &amp; commit audited in COMPATIBILITY.md</div>
+              </div>
             </div>
             <span className="mono">
               {health ? `${health.compatibleTemplateVersion} / 37a5007` : 'v1.1.1 / 37a5007'}
@@ -151,21 +163,31 @@ export function SettingsPanel({
           </div>
 
           <div className="status-row">
-            <div>
-              <div className="status-row-title">Toolkit version</div>
-              <div className="status-row-desc">Reported by local Fastify service</div>
+            <div className="status-row-main">
+              <span className="status-row-icon">
+                <ActivityIcon size={18} />
+              </span>
+              <div>
+                <div className="status-row-title">Toolkit version</div>
+                <div className="status-row-desc">Reported by local Fastify service</div>
+              </div>
             </div>
-            <span className="mono">{health ? `v${health.version}` : 'v0.1.3'}</span>
+            <span className="mono tabular-nums">{health ? `v${health.version}` : 'v0.1.3'}</span>
           </div>
 
           <div className="status-row">
-            <div>
-              <div className="status-row-title">Secret handling policy</div>
-              <div className="status-row-desc">
-                Neither UI, API responses, nor SQLite ever read, accept, store, or display secret values or raw script output.
+            <div className="status-row-main">
+              <span className="status-row-icon">
+                <ShieldCheckIcon size={18} />
+              </span>
+              <div>
+                <div className="status-row-title">Secret handling policy</div>
+                <div className="status-row-desc">
+                  Neither UI, API responses, nor SQLite ever read, accept, store, or display secret values or raw script output.
+                </div>
               </div>
             </div>
-            <span className="pill pill-pass">Enforced</span>
+            <StatusPill status="pass" label="Enforced" />
           </div>
         </div>
       </section>

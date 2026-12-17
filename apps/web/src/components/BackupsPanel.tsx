@@ -45,15 +45,18 @@ export function BackupsPanel({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <form className="card" onSubmit={handleSubmit}>
         <div className="card-header">
-          <div>
+          <div className="card-title-row">
             <h2 className="card-title">Backup archive inspector (Levels 1 &amp; 2)</h2>
-            <div className="card-subtitle">
-              Inspects latest <code>immich-postgres-*.sql.gz</code> and <code>paperless-db-*.sql.gz</code> presence,
-              size, freshness (Level 1), and <code>gzip -t</code> integrity (Level 2).
-            </div>
+            <button type="button" className="quiet-link" onClick={onOpenSettings}>
+              Settings →
+            </button>
+          </div>
+          <div className="card-subtitle">
+            Inspects latest <code>immich-postgres-*.sql.gz</code> and <code>paperless-db-*.sql.gz</code> presence,
+            size, freshness (Level 1), and <code>gzip -t</code> integrity (Level 2).
           </div>
         </div>
 
@@ -63,11 +66,11 @@ export function BackupsPanel({
               Template <strong className="mono">{settings.templateDir.trim() || 'Not configured'}</strong>
             </span>
             <span className="meta-chip">
-              Data Dir <strong className="mono">{settings.dataDir.trim() || '/srv/hub/data (default)'}</strong>
+              Data dir <strong className="mono">{settings.dataDir.trim() || '/srv/hub/data (default)'}</strong>
             </span>
             <span className="meta-chip">
-              Max Age{' '}
-              <strong className="mono">
+              Max age{' '}
+              <strong className="mono tabular-nums">
                 {parsedMaxAge !== undefined && !maxAgeInvalid ? `${parsedMaxAge}h` : '36h (default)'}
               </strong>
             </span>
@@ -80,7 +83,7 @@ export function BackupsPanel({
         {!hasTemplate ? (
           <div className="banner banner-warn">
             <div className="banner-header">
-              <span className="banner-title">Template Path required</span>
+              <span className="banner-title">Template path required</span>
               <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenSettings}>
                 Configure in Settings
               </button>
@@ -99,7 +102,7 @@ export function BackupsPanel({
         ) : null}
 
         <div className="form-actions">
-          <span className="subtle" style={{ fontSize: '12px' }}>
+          <span className="subtle" style={{ fontSize: '12.5px' }}>
             Checks archive files under <code>&lt;dataDir&gt;/db-dumps</code> (expects mode <code>0640</code>).
           </span>
           <button className="btn" type="submit" disabled={!canSubmit}>
@@ -112,7 +115,7 @@ export function BackupsPanel({
         <div className="banner banner-fail" role="alert">
           <div className="banner-header">
             <span className="banner-title">{errorInfo.title}</span>
-            <span className="pill pill-fail">{errorInfo.errorCode}</span>
+            <StatusPill status="fail" label={errorInfo.errorCode} icon="none" />
           </div>
           <div className="banner-body">{errorInfo.detail}</div>
         </div>
@@ -122,7 +125,7 @@ export function BackupsPanel({
         <>
           <div className="banner banner-warn">
             <div className="banner-header">
-              <span className="banner-title">Scope Notice: Archive Validation Only (Levels 1 &amp; 2)</span>
+              <span className="banner-title">Scope notice: Archive validation only (Levels 1 &amp; 2)</span>
               <StatusPill status="scope" label="L1_L2_ARCHIVE_ONLY" />
             </div>
             <div className="banner-body">
@@ -142,7 +145,7 @@ export function BackupsPanel({
             <div className="banner-header">
               <span className="banner-title">
                 {result.provesApplicationRecovery
-                  ? 'Application Recovery Verified'
+                  ? 'Application Restore Drill Confirmed'
                   : 'NOT Proof of Application Recovery — Archive Validation Only'}
               </span>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
@@ -150,6 +153,7 @@ export function BackupsPanel({
                 <StatusPill
                   status={result.provesApplicationRecovery ? 'pass' : 'warn'}
                   label={`provesApplicationRecovery: ${String(result.provesApplicationRecovery)}`}
+                  icon="none"
                 />
               </div>
             </div>
@@ -162,31 +166,31 @@ export function BackupsPanel({
               Run <strong className="mono">{result.runId}</strong>
             </span>
             <span className="meta-chip">
-              Max Age <strong className="mono">{result.maxAgeHours}h</strong>
+              Max age <strong className="mono tabular-nums">{result.maxAgeHours}h</strong>
             </span>
             <span className="meta-chip">
               Template <strong className="mono">{result.templateVersion}</strong>{' '}
               <span className="mono subtle">({result.templateCommit.slice(0, 7)})</span>
             </span>
             <span className="meta-chip">
-              Duration <strong className="mono">{result.durationMs} ms</strong>
+              Duration <strong className="mono tabular-nums">{result.durationMs} ms</strong>
             </span>
           </div>
 
-          <h3 className="section-heading">Per-Target L1 / L2 Archive Report</h3>
+          <h3 className="section-heading">Per-target L1 / L2 archive report</h3>
           <div className="table-wrap">
             <table className="ops-table">
               <thead>
                 <tr>
                   <th>Target</th>
                   <th>Pattern</th>
-                  <th>Latest File</th>
+                  <th>Latest file</th>
                   <th>Size</th>
                   <th>Age</th>
-                  <th>Level 1 (Presence/Fresh)</th>
+                  <th>Level 1 (presence/fresh)</th>
                   <th>Level 2 (gzip -t)</th>
                   <th>Status</th>
-                  <th>Error Code</th>
+                  <th>Error code</th>
                 </tr>
               </thead>
               <tbody>
@@ -197,8 +201,12 @@ export function BackupsPanel({
                     </td>
                     <td className="mono muted">{t.pattern}</td>
                     <td className="mono">{t.latestFile ?? <span className="subtle">none</span>}</td>
-                    <td className="mono muted">{t.sizeBytes !== null ? `${t.sizeBytes} B` : '—'}</td>
-                    <td className="mono muted">{t.ageHours !== null ? `${t.ageHours} h` : '—'}</td>
+                    <td className="mono muted tabular-nums">
+                      {t.sizeBytes !== null ? `${t.sizeBytes} B` : '—'}
+                    </td>
+                    <td className="mono muted tabular-nums">
+                      {t.ageHours !== null ? `${t.ageHours} h` : '—'}
+                    </td>
                     <td>
                       <StatusPill status={t.level1Status} />
                     </td>
@@ -209,7 +217,11 @@ export function BackupsPanel({
                       <StatusPill status={t.status} />
                     </td>
                     <td className="mono">
-                      {t.errorCode ? <span className="pill pill-fail">{t.errorCode}</span> : <span className="subtle">—</span>}
+                      {t.errorCode ? (
+                        <StatusPill status="fail" label={t.errorCode} icon="none" />
+                      ) : (
+                        <span className="subtle">—</span>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -217,7 +229,7 @@ export function BackupsPanel({
             </table>
           </div>
 
-          <h3 className="section-heading">Normalized Archive Checks</h3>
+          <h3 className="section-heading">Normalized archive checks</h3>
           <ChecksTable checks={result.checks} />
         </section>
       ) : null}

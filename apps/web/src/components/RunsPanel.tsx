@@ -1,10 +1,34 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { describeApiError, fetchRunById, fetchRuns } from '../api/client';
 import type { RunDetail, RunKind, RunStatus, RunSummary } from '../api/types';
+import { formatCompactLocalTime } from '../utils/format';
 import { ChecksTable } from './ChecksTable';
+import { ActivityIcon, ClipboardCheckIcon, DatabaseIcon, RefreshCwIcon } from './Icons';
 import { StatusPill } from './StatusPill';
 
 const PAGE_SIZE = 50;
+
+function formatRunKindTitle(kind: RunKind): string {
+  switch (kind) {
+    case 'diagnostics':
+      return 'System diagnostics';
+    case 'backup_inspect':
+      return 'Backup L1/L2';
+    case 'preflight':
+      return 'Preflight';
+  }
+}
+
+function getRunIcon(kind: RunKind) {
+  switch (kind) {
+    case 'diagnostics':
+      return <ActivityIcon size={16} />;
+    case 'backup_inspect':
+      return <DatabaseIcon size={16} />;
+    case 'preflight':
+      return <ClipboardCheckIcon size={16} />;
+  }
+}
 
 export function RunsPanel({ refreshToken }: { refreshToken: number }) {
   const [runs, setRuns] = useState<RunSummary[]>([]);
@@ -81,45 +105,51 @@ export function RunsPanel({ refreshToken }: { refreshToken: number }) {
   }, [runs, kindFilter, statusFilter]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <section className="card" aria-label="Run History">
         <div className="card-header">
-          <div>
+          <div className="card-title-row">
             <h2 className="card-title">SQLite run history</h2>
-            <div className="card-subtitle">
-              Saved runs from <code>GET /api/runs</code>. Click any row to load its saved summary via{' '}
-              <code>GET /api/runs/:id</code>.
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
+              <select
+                className="select"
+                aria-label="Filter by kind"
+                value={kindFilter}
+                onChange={(e) => setKindFilter(e.target.value as 'all' | RunKind)}
+              >
+                <option value="all">All checks</option>
+                <option value="preflight">Preflight</option>
+                <option value="diagnostics">Diagnostics</option>
+                <option value="backup_inspect">Backup L1/L2</option>
+              </select>
+
+              <select
+                className="select"
+                aria-label="Filter by status"
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value as 'all' | RunStatus)}
+              >
+                <option value="all">All results</option>
+                <option value="pass">Pass</option>
+                <option value="warn">Needs review</option>
+                <option value="fail">Fail</option>
+              </select>
+
+              <button
+                className="icon-btn"
+                type="button"
+                title="Refresh run history"
+                aria-label="Refresh run history"
+                onClick={() => void loadInitial()}
+                disabled={loading}
+              >
+                <RefreshCwIcon size={15} className={loading ? 'spin' : undefined} />
+              </button>
             </div>
           </div>
-
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'center' }}>
-            <select
-              className="select"
-              aria-label="Filter by kind"
-              value={kindFilter}
-              onChange={(e) => setKindFilter(e.target.value as 'all' | RunKind)}
-            >
-              <option value="all">All kinds</option>
-              <option value="preflight">preflight</option>
-              <option value="diagnostics">diagnostics</option>
-              <option value="backup_inspect">backup_inspect</option>
-            </select>
-
-            <select
-              className="select"
-              aria-label="Filter by status"
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as 'all' | RunStatus)}
-            >
-              <option value="all">All statuses</option>
-              <option value="pass">pass</option>
-              <option value="warn">warn</option>
-              <option value="fail">fail</option>
-            </select>
-
-            <button className="btn btn-secondary" type="button" onClick={() => void loadInitial()} disabled={loading}>
-              {loading ? 'Refreshing...' : 'Refresh'}
-            </button>
+          <div className="card-subtitle">
+            Saved runs from <code>GET /api/runs</code>. Click any row to load its saved summary via{' '}
+            <code>GET /api/runs/:id</code>.
           </div>
         </div>
 
@@ -127,7 +157,7 @@ export function RunsPanel({ refreshToken }: { refreshToken: number }) {
           <div className="banner banner-fail" role="alert">
             <div className="banner-header">
               <span className="banner-title">{errorInfo.title}</span>
-              <span className="pill pill-fail">{errorInfo.errorCode}</span>
+              <StatusPill status="fail" label={errorInfo.errorCode} icon="none" />
             </div>
             <div className="banner-body">{errorInfo.detail}</div>
           </div>
@@ -147,12 +177,12 @@ export function RunsPanel({ refreshToken }: { refreshToken: number }) {
               <table className="ops-table">
                 <thead>
                   <tr>
-                    <th>Kind</th>
+                    <th>Check</th>
                     <th>Profile</th>
-                    <th>Status</th>
+                    <th>Result</th>
                     <th>Template</th>
                     <th>Commit</th>
-                    <th>Started (UTC)</th>
+                    <th>Time</th>
                     <th>Duration</th>
                     <th>Checks</th>
                   </tr>
@@ -166,16 +196,26 @@ export function RunsPanel({ refreshToken }: { refreshToken: number }) {
                         className={`clickable-row ${isSelected ? 'selected-row' : ''}`}
                         onClick={() => void handleSelectRun(run.id)}
                       >
-                        <td className="mono">{run.kind}</td>
+                        <td>
+                          <div className="check-cell">
+                            <span className="check-cell-icon">{getRunIcon(run.kind)}</span>
+                            <div>
+                              <div className="check-cell-title">{formatRunKindTitle(run.kind)}</div>
+                              <div className="check-cell-sub mono">{run.kind}</div>
+                            </div>
+                          </div>
+                        </td>
                         <td className="mono muted">{run.kind === 'backup_inspect' ? '—' : run.profile}</td>
                         <td>
                           <StatusPill status={run.status} />
                         </td>
                         <td className="mono">{run.templateVersion}</td>
                         <td className="mono muted">{run.templateCommit.slice(0, 7)}</td>
-                        <td className="mono muted">{run.startedAt}</td>
-                        <td className="mono muted">{run.durationMs} ms</td>
-                        <td className="mono">{run.checkCount}</td>
+                        <td className="time-cell" title={run.startedAt}>
+                          {formatCompactLocalTime(run.startedAt)}
+                        </td>
+                        <td className="mono muted tabular-nums">{run.durationMs} ms</td>
+                        <td className="mono tabular-nums">{run.checkCount}</td>
                       </tr>
                     );
                   })}
@@ -202,22 +242,22 @@ export function RunsPanel({ refreshToken }: { refreshToken: number }) {
       {selectedId ? (
         <section className="card" aria-label="Selected Run Detail">
           <div className="card-header">
-            <div>
+            <div className="card-title-row">
               <h3 className="card-title">
-                Saved Run Detail <span className="mono muted">({selectedId})</span>
+                Saved run detail <span className="mono muted">({selectedId})</span>
               </h3>
+              <button
+                className="btn btn-secondary btn-sm"
+                type="button"
+                onClick={() => {
+                  setSelectedId(null);
+                  setDetail(null);
+                  setDetailError(null);
+                }}
+              >
+                Close
+              </button>
             </div>
-            <button
-              className="btn btn-secondary btn-sm"
-              type="button"
-              onClick={() => {
-                setSelectedId(null);
-                setDetail(null);
-                setDetailError(null);
-              }}
-            >
-              Close
-            </button>
           </div>
 
           {detailLoading ? <div className="empty-state">Loading run detail...</div> : null}
@@ -226,7 +266,7 @@ export function RunsPanel({ refreshToken }: { refreshToken: number }) {
             <div className="banner banner-fail" role="alert">
               <div className="banner-header">
                 <span className="banner-title">{detailError.title}</span>
-                <span className="pill pill-fail">{detailError.errorCode}</span>
+                <StatusPill status="fail" label={detailError.errorCode} icon="none" />
               </div>
               <div className="banner-body">{detailError.detail}</div>
             </div>
@@ -237,7 +277,9 @@ export function RunsPanel({ refreshToken }: { refreshToken: number }) {
               {detail.kind === 'backup_inspect' ? (
                 <div className="banner banner-warn">
                   <div className="banner-header">
-                    <span className="banner-title">L1/L2 Archive Validation Only (Not Proof of Application Recovery)</span>
+                    <span className="banner-title">
+                      L1/L2 Archive Validation Only (Not Proof of Application Recovery)
+                    </span>
                     <StatusPill status="scope" label="L1_L2_ARCHIVE_ONLY" />
                   </div>
                   <div className="banner-body">
@@ -256,15 +298,15 @@ export function RunsPanel({ refreshToken }: { refreshToken: number }) {
                 </span>
                 {detail.containers ? (
                   <span className="meta-chip">
-                    Containers{' '}
-                    <strong className="mono">
+                    Applications{' '}
+                    <strong className="mono tabular-nums">
                       {detail.containers.running}/{detail.containers.total}
                     </strong>
                   </span>
                 ) : null}
                 {detail.diskRoot ? (
                   <span className="meta-chip">
-                    Root Disk <strong className="mono">{detail.diskRoot.usedPercent}%</strong>
+                    Root disk <strong className="mono tabular-nums">{detail.diskRoot.usedPercent}%</strong>
                   </span>
                 ) : null}
                 <span className="meta-chip">
@@ -272,14 +314,14 @@ export function RunsPanel({ refreshToken }: { refreshToken: number }) {
                   <span className="mono subtle">({detail.templateCommit})</span>
                 </span>
                 <span className="meta-chip">
-                  Duration <strong className="mono">{detail.durationMs} ms</strong>
+                  Duration <strong className="mono tabular-nums">{detail.durationMs} ms</strong>
                 </span>
               </div>
 
-              <h4 className="section-heading">Saved Checks</h4>
+              <h4 className="section-heading">Saved checks</h4>
               <ChecksTable checks={detail.checks} />
 
-              <h4 className="section-heading">Saved JSON Summary</h4>
+              <h4 className="section-heading">Saved JSON summary</h4>
               <pre className="json-viewer">{JSON.stringify(detail, null, 2)}</pre>
             </>
           ) : null}

@@ -50,15 +50,18 @@ export function DiagnosticsPanel({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <form className="card" onSubmit={handleSubmit}>
         <div className="card-header">
-          <div>
+          <div className="card-title-row">
             <h2 className="card-title">Dry-run diagnostics</h2>
-            <div className="card-subtitle">
-              Executes <code>scripts/healthcheck.sh --dry-run</code> (adding <code>--skip-smart</code> when VM profile is
-              enabled) behind an overlap lock. Raw output is never persisted or returned.
-            </div>
+            <button type="button" className="quiet-link" onClick={onOpenSettings}>
+              Settings →
+            </button>
+          </div>
+          <div className="card-subtitle">
+            Executes <code>scripts/healthcheck.sh --dry-run</code> (adding <code>--skip-smart</code> when VM profile is
+            enabled) behind an overlap lock. Raw output is never persisted or returned.
           </div>
         </div>
 
@@ -75,7 +78,7 @@ export function DiagnosticsPanel({
             </span>
             <span className="meta-chip">
               Timeout{' '}
-              <strong className="mono">
+              <strong className="mono tabular-nums">
                 {parsedTimeout !== undefined && !timeoutInvalid ? `${Math.round(parsedTimeout)} ms` : '30000 ms (default)'}
               </strong>
             </span>
@@ -88,7 +91,7 @@ export function DiagnosticsPanel({
         {!hasTemplate ? (
           <div className="banner banner-warn">
             <div className="banner-header">
-              <span className="banner-title">Template Path required</span>
+              <span className="banner-title">Template path required</span>
               <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenSettings}>
                 Configure in Settings
               </button>
@@ -107,7 +110,7 @@ export function DiagnosticsPanel({
         ) : null}
 
         <div className="form-actions">
-          <span className="subtle" style={{ fontSize: '12px' }}>
+          <span className="subtle" style={{ fontSize: '12.5px' }}>
             Runs under single-execution lock on <code>apps/server</code>.
           </span>
           <button className="btn" type="submit" disabled={!canSubmit}>
@@ -123,9 +126,11 @@ export function DiagnosticsPanel({
         >
           <div className="banner-header">
             <span className="banner-title">{errorInfo.title}</span>
-            <span className={`pill ${errorInfo.errorCode === 'DIAGNOSTICS_ALREADY_RUNNING' ? 'pill-warn' : 'pill-fail'}`}>
-              {errorInfo.errorCode}
-            </span>
+            <StatusPill
+              status={errorInfo.errorCode === 'DIAGNOSTICS_ALREADY_RUNNING' ? 'warn' : 'fail'}
+              label={errorInfo.errorCode}
+              icon="none"
+            />
           </div>
           <div className="banner-body">{errorInfo.detail}</div>
         </div>
@@ -153,14 +158,14 @@ export function DiagnosticsPanel({
             {result.containers ? (
               <span className="meta-chip">
                 Applications{' '}
-                <strong className="mono">
+                <strong className="mono tabular-nums">
                   {result.containers.running}/{result.containers.total} running
                 </strong>
               </span>
             ) : null}
             {result.diskRoot ? (
               <span className="meta-chip">
-                Root Storage <strong className="mono">{result.diskRoot.usedPercent}% used</strong>
+                Root storage <strong className="mono tabular-nums">{result.diskRoot.usedPercent}% used</strong>
               </span>
             ) : null}
             <span className="meta-chip">
@@ -168,11 +173,11 @@ export function DiagnosticsPanel({
               <span className="mono subtle">({result.templateCommit.slice(0, 7)})</span>
             </span>
             <span className="meta-chip">
-              Duration <strong className="mono">{result.durationMs} ms</strong>
+              Duration <strong className="mono tabular-nums">{result.durationMs} ms</strong>
             </span>
           </div>
 
-          <h3 className="section-heading">Normalized Health Checks</h3>
+          <h3 className="section-heading">Normalized health checks</h3>
           <ChecksTable checks={result.checks} />
         </section>
       ) : null}

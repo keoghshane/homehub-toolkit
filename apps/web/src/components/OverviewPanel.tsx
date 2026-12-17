@@ -1,36 +1,74 @@
 import { useState } from 'react';
 import { describeApiError, fetchRunById } from '../api/client';
 import type { RunDetail, RunSummary } from '../api/types';
+import { formatCompactLocalTime } from '../utils/format';
 import { ChecksTable } from './ChecksTable';
+import {
+  ActivityIcon,
+  BarChart3Icon,
+  ClipboardCheckIcon,
+  CloudUploadIcon,
+  DatabaseIcon,
+  GlobeIcon,
+  ImageIcon,
+  LayoutGridIcon,
+  MonitorIcon,
+  RotateCcwIcon,
+  ShieldCheckIcon,
+  SlidersHorizontalIcon,
+} from './Icons';
 import { StatusPill, type PillVariant } from './StatusPill';
 
 export type NavSection = 'overview' | 'deployment' | 'backups' | 'diagnostics' | 'runs' | 'settings';
 
-function formatShortTimestamp(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return iso;
+function getRecentCheckMeta(run: RunSummary): {
+  title: string;
+  subtitle: string;
+} {
+  switch (run.kind) {
+    case 'diagnostics': {
+      const parts: string[] = [];
+      if (run.containers != null) {
+        parts.push(`${run.containers.running}/${run.containers.total} apps`);
+      }
+      if (run.diskRoot != null) {
+        parts.push(`${run.diskRoot.usedPercent}% root disk`);
+      }
+      return {
+        title: 'System diagnostics',
+        subtitle: parts.length > 0 ? parts.join(' • ') : `Dry-run health check (${run.profile} profile)`,
+      };
+    }
+    case 'backup_inspect':
+      return {
+        title: 'Backup L1/L2',
+        subtitle: 'Local database dump archive integrity check',
+      };
+    case 'preflight':
+      return {
+        title: 'Preflight',
+        subtitle: `Deployment readiness and .env schema check (${run.profile} profile)`,
+      };
   }
-  return date.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
 }
 
-function summarizeKind(kind: RunSummary['kind']): string {
+function getRecentCheckIcon(kind: RunSummary['kind']) {
   switch (kind) {
-    case 'preflight':
-      return 'Deployment preflight';
     case 'diagnostics':
-      return 'Diagnostics';
+      return <ActivityIcon size={17} />;
     case 'backup_inspect':
-      return 'Backup L1/L2';
+      return <DatabaseIcon size={17} />;
+    case 'preflight':
+      return <ClipboardCheckIcon size={17} />;
   }
 }
 
 function computeBackupKpi(detail: RunDetail | null): {
   value: string;
-  tone: 'neutral' | 'pass' | 'fail';
+  tone: 'muted' | 'pass' | 'warn' | 'fail';
 } {
   if (!detail) {
-    return { value: '—', tone: 'neutral' };
+    return { value: '—', tone: 'muted' };
   }
   const targets: Array<'immich' | 'paperless'> = ['immich', 'paperless'];
   let okCount = 0;
@@ -52,15 +90,15 @@ function computeBackupKpi(detail: RunDetail | null): {
 
 function computePreflightKpi(detail: RunDetail | null): {
   value: string;
-  sub: string;
-  tone: 'neutral' | 'pass' | 'warn' | 'fail';
+  tone: 'muted' | 'pass' | 'warn' | 'fail';
+  amberCard: boolean;
   placeholderCount: number;
 } {
   if (!detail) {
     return {
       value: '—',
-      sub: 'Run Deployment preflight to check readiness',
-      tone: 'neutral',
+      tone: 'muted',
+      amberCard: false,
       placeholderCount: 0,
     };
   }
@@ -68,24 +106,24 @@ function computePreflightKpi(detail: RunDetail | null): {
   if (placeholderCount > 0) {
     return {
       value: `${placeholderCount} ${placeholderCount === 1 ? 'item' : 'items'} to review`,
-      sub: 'CHANGE_ME_ placeholders found in .env',
       tone: 'warn',
+      amberCard: true,
       placeholderCount,
     };
   }
   if (detail.status === 'pass') {
     return {
       value: 'Ready',
-      sub: '0 placeholders · preflight checks passed',
       tone: 'pass',
+      amberCard: false,
       placeholderCount: 0,
     };
   }
   const issueCount = detail.checks.filter((c) => c.status === 'fail' || c.status === 'warn').length;
   return {
     value: `${issueCount} ${issueCount === 1 ? 'item' : 'items'} to review`,
-    sub: detail.status === 'warn' ? 'Template compatibility warning' : 'Preflight checks need attention',
     tone: detail.status === 'warn' ? 'warn' : 'fail',
+    amberCard: detail.status === 'warn',
     placeholderCount: 0,
   };
 }
@@ -102,12 +140,34 @@ function deriveReadinessRow(
     return { status: 'neutral', label: 'Not checked' };
   }
   if (matched.some((c) => c.status === 'fail')) {
-    return { status: 'fail', label: 'Needs attention' };
+    return { status: 'fail', label: 'Fail' };
   }
   if (matched.some((c) => c.status === 'warn')) {
     return { status: 'warn', label: 'Needs review' };
   }
-  return { status: 'pass', label: 'Ready' };
+  return { status: 'pass', label: 'Pass' };
+}
+
+function resolveRecentResultPill(
+  run: RunSummary,
+  latestPreflight: RunDetail | null,
+): { status: PillVariant; label: string } {
+  if (run.status === 'pass') {
+    return { status: 'pass', label: 'Pass' };
+  }
+  if (run.status === 'warn') {
+    return { status: 'warn', label: 'Needs review' };
+  }
+  if (run.kind === 'preflight' && latestPreflight?.id === run.id) {
+    const failedChecks = latestPreflight.checks.filter((c) => c.status === 'fail' || c.status === 'warn');
+    if (
+      failedChecks.length > 0 &&
+      failedChecks.every((c) => c.check.startsWith('env.placeholder.'))
+    ) {
+      return { status: 'warn', label: 'Needs review' };
+    }
+  }
+  return { status: 'fail', label: 'Fail' };
 }
 
 export function OverviewPanel({
@@ -131,26 +191,33 @@ export function OverviewPanel({
   const latestDiag = runs.find((r) => r.kind === 'diagnostics') ?? null;
   const latestBackupSummary = runs.find((r) => r.kind === 'backup_inspect') ?? null;
 
+  // Applications KPI
   const appsKpiValue =
     latestDiag?.containers != null
       ? `${latestDiag.containers.running}/${latestDiag.containers.total} running`
       : '—';
-  const appsKpiTone =
+  const appsKpiTone: 'muted' | 'pass' | 'warn' | 'fail' =
     latestDiag?.containers == null
-      ? 'neutral'
-      : latestDiag.containers.running === latestDiag.containers.total
+      ? 'muted'
+      : latestDiag.containers.running === latestDiag.containers.total && latestDiag.containers.total > 0
         ? 'pass'
-        : 'warn';
+        : latestDiag.containers.running === 0
+          ? 'fail'
+          : 'warn';
 
+  // Storage KPI
   const storageKpiValue =
     latestDiag?.diskRoot != null ? `${latestDiag.diskRoot.usedPercent}% used` : '—';
-  const storageKpiTone =
+  const storageKpiTone: 'muted' | 'pass' | 'warn' | 'fail' =
     latestDiag?.diskRoot == null
-      ? 'neutral'
+      ? 'muted'
       : latestDiag.diskRoot.usedPercent >= 85
         ? 'fail'
-        : 'pass';
+        : latestDiag.diskRoot.usedPercent >= 75
+          ? 'warn'
+          : 'pass';
 
+  // Backups & Preflight KPIs
   const backupKpi = computeBackupKpi(latestBackup);
   const preflightKpi = computePreflightKpi(latestPreflight);
 
@@ -158,12 +225,16 @@ export function OverviewPanel({
   const domainRow = deriveReadinessRow(latestPreflight, (name) => name.startsWith('env.derived.'));
 
   const envSettingsRow: { status: PillVariant; label: string; desc: string } = !latestPreflight
-    ? { status: 'neutral', label: 'Not checked', desc: '4-tier .env schema & placeholder check' }
+    ? {
+        status: 'neutral',
+        label: 'Not checked',
+        desc: 'Checks required keys and placeholder settings in .env.',
+      }
     : preflightKpi.placeholderCount > 0
       ? {
           status: 'warn',
           label: 'Needs review',
-          desc: `${preflightKpi.placeholderCount} CHANGE_ME_ placeholder(s) in .env`,
+          desc: `${preflightKpi.placeholderCount} placeholder ${preflightKpi.placeholderCount === 1 ? 'setting needs' : 'settings need'} updating in .env.`,
         }
       : deriveReadinessRow(
             latestPreflight,
@@ -174,27 +245,51 @@ export function OverviewPanel({
               name.startsWith('env.required') ||
               name.startsWith('env.feature'),
           ).status === 'fail'
-        ? { status: 'fail', label: 'Needs attention', desc: 'Missing or invalid .env settings' }
-        : { status: 'pass', label: 'Ready', desc: 'All 41 schema keys & syntax validated' };
+        ? {
+            status: 'fail',
+            label: 'Fail',
+            desc: 'Required environment settings are missing or invalid.',
+          }
+        : {
+            status: 'pass',
+            label: 'Pass',
+            desc: 'All required and optional .env settings validated.',
+          };
 
   const storagePermRow = deriveReadinessRow(latestPreflight, (name) => name === 'storage.db_dumps');
 
   const vmProfileRow: { status: PillVariant; label: string; desc: string } = !latestPreflight
-    ? { status: 'neutral', label: 'Not checked', desc: 'VM compose overlay & SMART skip posture' }
+    ? {
+        status: 'neutral',
+        label: 'Not checked',
+        desc: 'Virtual machine compose overlay and SMART posture.',
+      }
     : latestPreflight.profile === 'vm'
       ? latestPreflight.checks.find((c) => c.check === 'profile.compose_vm')?.status === 'pass'
-        ? { status: 'pass', label: 'VM ready', desc: 'compose.vm.yaml verified' }
-        : { status: 'fail', label: 'Needs attention', desc: 'compose.vm.yaml missing or invalid' }
-      : { status: 'skip', label: 'Hardware', desc: 'Standard hardware profile active' };
+        ? {
+            status: 'pass',
+            label: 'Pass',
+            desc: 'Virtual machine compose overlay verified.',
+          }
+        : {
+            status: 'fail',
+            label: 'Fail',
+            desc: 'compose.vm.yaml is missing or unreadable.',
+          }
+      : {
+          status: 'pass',
+          label: 'Hardware',
+          desc: 'Standard hardware profile active.',
+        };
 
   // Data protection rows
-  const localDumpsRow: { status: PillVariant; label: string; desc: string } = !latestBackupSummary
-    ? { status: 'neutral', label: 'Not run', desc: 'Run Backups & Recovery for L1/L2 archive checks' }
+  const localDumpsRow: { status: PillVariant; label: string } = !latestBackupSummary
+    ? { status: 'neutral', label: 'Not run' }
     : latestBackupSummary.status === 'pass'
-      ? { status: 'pass', label: 'Archives OK', desc: 'L1 freshness & L2 gzip -t passed (not a restore test)' }
-      : { status: 'fail', label: 'Needs attention', desc: 'Latest dump archive missing, stale, unreadable, or corrupt' };
+      ? { status: 'pass', label: 'Archives OK' }
+      : { status: 'warn', label: 'Needs attention' };
 
-  const recentRuns = runs.slice(0, 8);
+  const recentRuns = runs.slice(0, 4);
 
   async function handleSelectRun(id: string) {
     setSelectedId(id);
@@ -212,90 +307,165 @@ export function OverviewPanel({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
       {/* Top KPI Row */}
       <section className="kpi-grid" aria-label="System KPIs">
-        <div className="kpi-card">
-          <div className="kpi-label">Applications</div>
-          <div className={`kpi-value ${appsKpiTone !== 'neutral' ? `kpi-value-${appsKpiTone}` : ''}`}>
-            {appsKpiValue}
-          </div>
-          <div className="kpi-sub">
-            {latestDiag ? 'From latest dry-run diagnostics' : 'Run Diagnostics to count containers'}
-          </div>
-        </div>
+        <button
+          type="button"
+          className="kpi-card"
+          onClick={() => onNavigate('diagnostics')}
+          title={
+            latestDiag
+              ? 'Open Diagnostics'
+              : 'Run Diagnostics to inspect running applications'
+          }
+        >
+          <span className="kpi-icon">
+            <LayoutGridIcon size={22} />
+          </span>
+          <span className="kpi-body">
+            <span className="kpi-label">Applications</span>
+            <span className={`kpi-value kpi-value-${appsKpiTone}`}>{appsKpiValue}</span>
+          </span>
+        </button>
 
-        <div className="kpi-card">
-          <div className="kpi-label">Storage</div>
-          <div className={`kpi-value ${storageKpiTone !== 'neutral' ? `kpi-value-${storageKpiTone}` : ''}`}>
-            {storageKpiValue}
-          </div>
-          <div className="kpi-sub">
-            {latestDiag?.diskRoot != null ? 'Root volume usage (/)' : 'Run Diagnostics to inspect root disk'}
-          </div>
-        </div>
+        <button
+          type="button"
+          className="kpi-card"
+          onClick={() => onNavigate('diagnostics')}
+          title={
+            latestDiag
+              ? 'Open Diagnostics'
+              : 'Run Diagnostics to inspect root disk usage'
+          }
+        >
+          <span className="kpi-icon">
+            <DatabaseIcon size={22} />
+          </span>
+          <span className="kpi-body">
+            <span className="kpi-label">Storage</span>
+            <span className={`kpi-value kpi-value-${storageKpiTone}`}>{storageKpiValue}</span>
+          </span>
+        </button>
 
-        <div className="kpi-card">
-          <div className="kpi-label">Backups</div>
-          <div className={`kpi-value ${backupKpi.tone !== 'neutral' ? `kpi-value-${backupKpi.tone}` : ''}`}>
-            {backupKpi.value}
-          </div>
-          <div className="kpi-sub">L1/L2 archive checks only · not a restore test</div>
-        </div>
+        <button
+          type="button"
+          className="kpi-card"
+          onClick={() => onNavigate('backups')}
+          title="L1/L2 archive checks only (not a restore test). Click to open Backups & Recovery."
+        >
+          <span
+            className={`kpi-icon ${
+              backupKpi.tone === 'fail' ? 'kpi-icon-fail' : 'kpi-icon-green'
+            }`}
+          >
+            <ShieldCheckIcon size={22} />
+          </span>
+          <span className="kpi-body">
+            <span className="kpi-label">Backups</span>
+            <span className={`kpi-value kpi-value-${backupKpi.tone}`}>{backupKpi.value}</span>
+            <span className="kpi-micro">L1/L2 archive only</span>
+          </span>
+        </button>
 
-        <div className="kpi-card">
-          <div className="kpi-label">Preflight</div>
-          <div className={`kpi-value ${preflightKpi.tone !== 'neutral' ? `kpi-value-${preflightKpi.tone}` : ''}`}>
-            {preflightKpi.value}
-          </div>
-          <div className="kpi-sub">{preflightKpi.sub}</div>
-        </div>
+        <button
+          type="button"
+          className={`kpi-card ${preflightKpi.amberCard ? 'kpi-card-amber' : ''}`}
+          onClick={() => onNavigate('deployment')}
+          title={
+            latestPreflight
+              ? 'Open Deployment preflight'
+              : 'Run Deployment preflight to review setup readiness'
+          }
+        >
+          <span
+            className={`kpi-icon ${
+              preflightKpi.tone === 'warn'
+                ? 'kpi-icon-amber'
+                : preflightKpi.tone === 'pass'
+                  ? 'kpi-icon-green'
+                  : preflightKpi.tone === 'fail'
+                    ? 'kpi-icon-fail'
+                    : 'kpi-icon-muted'
+            }`}
+          >
+            <ClipboardCheckIcon size={22} />
+          </span>
+          <span className="kpi-body">
+            <span className="kpi-label">Preflight</span>
+            <span className={`kpi-value kpi-value-${preflightKpi.tone}`}>{preflightKpi.value}</span>
+          </span>
+        </button>
       </section>
 
-      {/* Main Cards Row */}
-      <section className="two-col-grid">
+      {/* Middle 56/44 Grid: Deployment readiness & Data protection */}
+      <section className="overview-split-grid">
         <article className="card">
           <div className="card-header">
-            <div>
+            <div className="card-title-row">
               <h2 className="card-title">Deployment readiness</h2>
-              <div className="card-subtitle">
-                Configuration, environment placeholders, storage permissions, and runtime profile.
-              </div>
+              <button type="button" className="quiet-link" onClick={() => onNavigate('deployment')}>
+                Open →
+              </button>
             </div>
-            <button type="button" className="link-btn" onClick={() => onNavigate('deployment')}>
-              Open Deployment →
-            </button>
+            <div className="card-subtitle">
+              Checks that the home server is correctly set up and ready to run.
+            </div>
           </div>
 
           <div className="status-rows">
             <div className="status-row">
-              <div>
-                <div className="status-row-title">Domain configuration</div>
-                <div className="status-row-desc">Derived URLs on :8443 and :9443 from HUB_DOMAIN</div>
+              <div className="status-row-main">
+                <span className="status-row-icon">
+                  <GlobeIcon size={18} />
+                </span>
+                <div>
+                  <div className="status-row-title">Domain configuration</div>
+                  <div className="status-row-desc">
+                    Derived service URLs on :8443 and :9443 match HUB_DOMAIN.
+                  </div>
+                </div>
               </div>
               <StatusPill status={domainRow.status} label={domainRow.label} />
             </div>
 
             <div className="status-row">
-              <div>
-                <div className="status-row-title">Environment settings</div>
-                <div className="status-row-desc">{envSettingsRow.desc}</div>
+              <div className="status-row-main">
+                <span className="status-row-icon">
+                  <SlidersHorizontalIcon size={18} />
+                </span>
+                <div>
+                  <div className="status-row-title">Environment settings</div>
+                  <div className="status-row-desc">{envSettingsRow.desc}</div>
+                </div>
               </div>
               <StatusPill status={envSettingsRow.status} label={envSettingsRow.label} />
             </div>
 
             <div className="status-row">
-              <div>
-                <div className="status-row-title">Storage permissions</div>
-                <div className="status-row-desc">Non-root writable ownership on db-dumps</div>
+              <div className="status-row-main">
+                <span className="status-row-icon">
+                  <DatabaseIcon size={18} />
+                </span>
+                <div>
+                  <div className="status-row-title">Storage permissions</div>
+                  <div className="status-row-desc">
+                    Non-root writable ownership on the db-dumps directory.
+                  </div>
+                </div>
               </div>
               <StatusPill status={storagePermRow.status} label={storagePermRow.label} />
             </div>
 
             <div className="status-row">
-              <div>
-                <div className="status-row-title">VM profile</div>
-                <div className="status-row-desc">{vmProfileRow.desc}</div>
+              <div className="status-row-main">
+                <span className="status-row-icon">
+                  <MonitorIcon size={18} />
+                </span>
+                <div>
+                  <div className="status-row-title">VM profile</div>
+                  <div className="status-row-desc">{vmProfileRow.desc}</div>
+                </div>
               </div>
               <StatusPill status={vmProfileRow.status} label={vmProfileRow.label} />
             </div>
@@ -304,38 +474,59 @@ export function OverviewPanel({
 
         <article className="card">
           <div className="card-header">
-            <div>
+            <div className="card-title-row">
               <h2 className="card-title">Data protection</h2>
-              <div className="card-subtitle">
-                Local SQL dump archive validation and future recovery verification scope.
-              </div>
+              <button type="button" className="quiet-link" onClick={() => onNavigate('backups')}>
+                Open →
+              </button>
             </div>
-            <button type="button" className="link-btn" onClick={() => onNavigate('backups')}>
-              Open Backups →
-            </button>
+            <div className="card-subtitle">
+              Status of backups and recovery for your home server data.
+            </div>
           </div>
 
           <div className="status-rows">
             <div className="status-row">
-              <div>
-                <div className="status-row-title">Local database dumps</div>
-                <div className="status-row-desc">{localDumpsRow.desc}</div>
+              <div className="status-row-main">
+                <span className="status-row-icon">
+                  <DatabaseIcon size={18} />
+                </span>
+                <div>
+                  <div className="status-row-title">Local database dumps</div>
+                  <div className="status-row-desc">
+                    L1/L2 archive integrity only (not a restore test).
+                  </div>
+                </div>
               </div>
               <StatusPill status={localDumpsRow.status} label={localDumpsRow.label} />
             </div>
 
             <div className="status-row">
-              <div>
-                <div className="status-row-title">Offsite backup</div>
-                <div className="status-row-desc">Remote restic snapshot checks are not configured</div>
+              <div className="status-row-main">
+                <span className="status-row-icon">
+                  <CloudUploadIcon size={18} />
+                </span>
+                <div>
+                  <div className="status-row-title">Offsite backup</div>
+                  <div className="status-row-desc">
+                    A secondary copy stored off this server.
+                  </div>
+                </div>
               </div>
               <StatusPill status="neutral" label="Not configured" />
             </div>
 
             <div className="status-row">
-              <div>
-                <div className="status-row-title">Recovery test</div>
-                <div className="status-row-desc">Application restore drills (Levels 3–4) are future work</div>
+              <div className="status-row-main">
+                <span className="status-row-icon">
+                  <RotateCcwIcon size={18} />
+                </span>
+                <div>
+                  <div className="status-row-title">Recovery test</div>
+                  <div className="status-row-desc">
+                    Actual restore drill to confirm recovery works.
+                  </div>
+                </div>
               </div>
               <StatusPill status="neutral" label="Not run" />
             </div>
@@ -343,19 +534,19 @@ export function OverviewPanel({
         </article>
       </section>
 
-      {/* Bottom Row: Recent Checks & Workflow Tools */}
-      <section className="two-col-grid">
+      {/* Bottom 56/44 Grid: Recent checks & Workflow tools */}
+      <section className="overview-split-grid">
         <article className="card">
           <div className="card-header">
-            <div>
+            <div className="card-title-row">
               <h2 className="card-title">Recent checks</h2>
-              <div className="card-subtitle">
-                Latest runs from SQLite. Click any row to inspect saved checks and JSON summary.
-              </div>
+              <button type="button" className="quiet-link" onClick={() => onNavigate('runs')}>
+                View all →
+              </button>
             </div>
-            <button type="button" className="link-btn" onClick={() => onNavigate('runs')}>
-              View all →
-            </button>
+            <div className="card-subtitle">
+              Latest system checks and readiness results.
+            </div>
           </div>
 
           {runsLoading && recentRuns.length === 0 ? (
@@ -370,28 +561,38 @@ export function OverviewPanel({
                 <thead>
                   <tr>
                     <th>Check</th>
-                    <th>Profile</th>
-                    <th>Status</th>
-                    <th>Started</th>
-                    <th>Duration</th>
+                    <th>Result</th>
+                    <th>Time</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {recentRuns.map((run) => (
-                    <tr
-                      key={run.id}
-                      className={`clickable-row ${selectedId === run.id ? 'selected-row' : ''}`}
-                      onClick={() => void handleSelectRun(run.id)}
-                    >
-                      <td style={{ fontWeight: 500 }}>{summarizeKind(run.kind)}</td>
-                      <td className="mono muted">{run.kind === 'backup_inspect' ? '—' : run.profile}</td>
-                      <td>
-                        <StatusPill status={run.status} />
-                      </td>
-                      <td className="mono muted">{formatShortTimestamp(run.startedAt)}</td>
-                      <td className="mono muted">{run.durationMs} ms</td>
-                    </tr>
-                  ))}
+                  {recentRuns.map((run) => {
+                    const meta = getRecentCheckMeta(run);
+                    const resultPill = resolveRecentResultPill(run, latestPreflight);
+                    return (
+                      <tr
+                        key={run.id}
+                        className={`clickable-row ${selectedId === run.id ? 'selected-row' : ''}`}
+                        onClick={() => void handleSelectRun(run.id)}
+                      >
+                        <td>
+                          <div className="check-cell">
+                            <span className="check-cell-icon">{getRecentCheckIcon(run.kind)}</span>
+                            <div>
+                              <div className="check-cell-title">{meta.title}</div>
+                              <div className="check-cell-sub">{meta.subtitle}</div>
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <StatusPill status={resultPill.status} label={resultPill.label} />
+                        </td>
+                        <td className="time-cell" title={run.startedAt}>
+                          {formatCompactLocalTime(run.startedAt)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -400,29 +601,43 @@ export function OverviewPanel({
 
         <article className="card">
           <div className="card-header">
-            <div>
+            <div className="card-title-row">
               <h2 className="card-title">Workflow tools</h2>
-              <div className="card-subtitle">
-                Planned operator helpers scoped for future releases after P1/P2 stabilization.
-              </div>
+            </div>
+            <div className="card-subtitle">
+              Helpful tools for common home server tasks.
             </div>
           </div>
 
           <div className="status-rows">
             <div className="status-row">
-              <div>
-                <div className="status-row-title">Photo migration</div>
-                <div className="status-row-desc">Guided import checks for Immich household libraries</div>
+              <div className="status-row-main">
+                <span className="status-row-icon">
+                  <ImageIcon size={18} />
+                </span>
+                <div>
+                  <div className="status-row-title">Photo migration</div>
+                  <div className="status-row-desc">
+                    Move and organize your photo library on the server.
+                  </div>
+                </div>
               </div>
-              <StatusPill status="skip" label="Coming later" />
+              <StatusPill status="neutral" label="Coming later" icon="none" />
             </div>
 
             <div className="status-row">
-              <div>
-                <div className="status-row-title">Budget assistant</div>
-                <div className="status-row-desc">Actual Budget onboarding &amp; sync validation helper</div>
+              <div className="status-row-main">
+                <span className="status-row-icon">
+                  <BarChart3Icon size={18} />
+                </span>
+                <div>
+                  <div className="status-row-title">Budget assistant</div>
+                  <div className="status-row-desc">
+                    A simple, private tool to track household spending.
+                  </div>
+                </div>
               </div>
-              <StatusPill status="skip" label="Coming later" />
+              <StatusPill status="neutral" label="Coming later" icon="none" />
             </div>
           </div>
         </article>
@@ -432,22 +647,22 @@ export function OverviewPanel({
       {selectedId ? (
         <section className="card" aria-label="Selected Run Detail">
           <div className="card-header">
-            <div>
+            <div className="card-title-row">
               <h3 className="card-title">
-                Saved Check Detail <span className="mono muted">({selectedId})</span>
+                Saved check detail <span className="mono muted">({selectedId})</span>
               </h3>
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => {
+                  setSelectedId(null);
+                  setSelectedDetail(null);
+                  setDetailError(null);
+                }}
+              >
+                Close
+              </button>
             </div>
-            <button
-              type="button"
-              className="btn btn-secondary btn-sm"
-              onClick={() => {
-                setSelectedId(null);
-                setSelectedDetail(null);
-                setDetailError(null);
-              }}
-            >
-              Close
-            </button>
           </div>
 
           {detailLoading ? <div className="empty-state">Loading saved check detail...</div> : null}
@@ -456,7 +671,7 @@ export function OverviewPanel({
             <div className="banner banner-fail" role="alert">
               <div className="banner-header">
                 <span className="banner-title">{detailError.title}</span>
-                <span className="pill pill-fail">{detailError.errorCode}</span>
+                <StatusPill status="fail" label={detailError.errorCode} icon="none" />
               </div>
               <div className="banner-body">{detailError.detail}</div>
             </div>
@@ -467,7 +682,9 @@ export function OverviewPanel({
               {selectedDetail.kind === 'backup_inspect' ? (
                 <div className="banner banner-warn">
                   <div className="banner-header">
-                    <span className="banner-title">L1/L2 Archive Validation Only (Not Proof of Application Recovery)</span>
+                    <span className="banner-title">
+                      L1/L2 Archive Validation Only (Not Proof of Application Recovery)
+                    </span>
                     <StatusPill status="scope" label="L1_L2_ARCHIVE_ONLY" />
                   </div>
                   <div className="banner-body">
@@ -489,27 +706,30 @@ export function OverviewPanel({
                 </span>
                 {selectedDetail.containers ? (
                   <span className="meta-chip">
-                    Containers{' '}
-                    <strong className="mono">
+                    Applications{' '}
+                    <strong className="mono tabular-nums">
                       {selectedDetail.containers.running}/{selectedDetail.containers.total}
                     </strong>
                   </span>
                 ) : null}
                 {selectedDetail.diskRoot ? (
                   <span className="meta-chip">
-                    Root Disk <strong className="mono">{selectedDetail.diskRoot.usedPercent}%</strong>
+                    Root disk <strong className="mono tabular-nums">{selectedDetail.diskRoot.usedPercent}%</strong>
                   </span>
                 ) : null}
                 <span className="meta-chip">
                   Template <strong className="mono">{selectedDetail.templateVersion}</strong>{' '}
                   <span className="mono subtle">({selectedDetail.templateCommit.slice(0, 7)})</span>
                 </span>
+                <span className="meta-chip">
+                  Duration <strong className="mono tabular-nums">{selectedDetail.durationMs} ms</strong>
+                </span>
               </div>
 
-              <h4 className="section-heading">Saved Checks</h4>
+              <h4 className="section-heading">Saved checks</h4>
               <ChecksTable checks={selectedDetail.checks} />
 
-              <h4 className="section-heading">Saved JSON Summary</h4>
+              <h4 className="section-heading">Saved JSON summary</h4>
               <pre className="json-viewer">{JSON.stringify(selectedDetail, null, 2)}</pre>
             </>
           ) : null}

@@ -23,10 +23,10 @@ export function ChecksTable({
   return (
     <>
       <div className="summary-counts">
-        <span className="pill pill-pass">{counts.pass} pass</span>
-        {counts.warn > 0 ? <span className="pill pill-warn">{counts.warn} warn</span> : null}
-        <span className="pill pill-fail">{counts.fail} fail</span>
-        <span className="pill pill-skip">{counts.skip} skip</span>
+        <StatusPill status="pass" label={`${counts.pass} pass`} icon="none" />
+        {counts.warn > 0 ? <StatusPill status="warn" label={`${counts.warn} warn`} icon="none" /> : null}
+        <StatusPill status="fail" label={`${counts.fail} fail`} icon="none" />
+        <StatusPill status="skip" label={`${counts.skip} skip`} icon="none" />
       </div>
 
       <div className="table-wrap">
@@ -36,7 +36,7 @@ export function ChecksTable({
               <th>Check</th>
               <th>Status</th>
               <th>Duration</th>
-              <th>Error Code</th>
+              <th>Error code</th>
             </tr>
           </thead>
           <tbody>
@@ -46,10 +46,10 @@ export function ChecksTable({
                 <td>
                   <StatusPill status={item.status} />
                 </td>
-                <td className="mono muted">{item.durationMs} ms</td>
+                <td className="mono muted tabular-nums">{item.durationMs} ms</td>
                 <td className="mono">
                   {item.errorCode ? (
-                    <span className="pill pill-fail">{item.errorCode}</span>
+                    <StatusPill status="fail" label={item.errorCode} icon="none" />
                   ) : (
                     <span className="subtle">—</span>
                   )}

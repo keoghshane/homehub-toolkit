@@ -51,15 +51,18 @@ export function PreflightPanel({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
       <form className="card" onSubmit={handleSubmit}>
         <div className="card-header">
-          <div>
+          <div className="card-title-row">
             <h2 className="card-title">Deployment preflight</h2>
-            <div className="card-subtitle">
-              Validates template path, git tag/commit, 4-tier <code>.env</code> schema (without values), writable{' '}
-              <code>db-dumps</code>, and <code>compose.vm.yaml</code> when VM profile is active.
-            </div>
+            <button type="button" className="quiet-link" onClick={onOpenSettings}>
+              Settings →
+            </button>
+          </div>
+          <div className="card-subtitle">
+            Validates template path, git tag/commit, 4-tier <code>.env</code> schema (without values), writable{' '}
+            <code>db-dumps</code>, and <code>compose.vm.yaml</code> when VM profile is active.
           </div>
         </div>
 
@@ -69,7 +72,7 @@ export function PreflightPanel({
               Template <strong className="mono">{settings.templateDir.trim() || 'Not configured'}</strong>
             </span>
             <span className="meta-chip">
-              Data Dir <strong className="mono">{settings.dataDir.trim() || '/srv/hub/data (default)'}</strong>
+              Data dir <strong className="mono">{settings.dataDir.trim() || '/srv/hub/data (default)'}</strong>
             </span>
             <span className="meta-chip">
               Profile{' '}
@@ -86,7 +89,7 @@ export function PreflightPanel({
         {!hasTemplate ? (
           <div className="banner banner-warn">
             <div className="banner-header">
-              <span className="banner-title">Template Path required</span>
+              <span className="banner-title">Template path required</span>
               <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenSettings}>
                 Configure in Settings
               </button>
@@ -98,7 +101,7 @@ export function PreflightPanel({
         ) : null}
 
         <div className="form-actions">
-          <span className="subtle" style={{ fontSize: '12px' }}>
+          <span className="subtle" style={{ fontSize: '12.5px' }}>
             Target path and profile are configured in Settings (zero secrets accepted).
           </span>
           <button className="btn" type="submit" disabled={!canSubmit}>
@@ -111,7 +114,7 @@ export function PreflightPanel({
         <div className="banner banner-fail" role="alert">
           <div className="banner-header">
             <span className="banner-title">{errorInfo.title}</span>
-            <span className="pill pill-fail">{errorInfo.errorCode}</span>
+            <StatusPill status="fail" label={errorInfo.errorCode} icon="none" />
           </div>
           <div className="banner-body">{errorInfo.detail}</div>
         </div>
@@ -138,14 +141,14 @@ export function PreflightPanel({
               <span className="mono subtle">({result.templateCommit.slice(0, 7)})</span>
             </span>
             <span className="meta-chip">
-              Duration <strong className="mono">{result.durationMs} ms</strong>
+              Duration <strong className="mono tabular-nums">{result.durationMs} ms</strong>
             </span>
           </div>
 
-          <h3 className="section-heading">Preflight Checks</h3>
+          <h3 className="section-heading">Preflight checks</h3>
           <ChecksTable checks={result.checks} />
 
-          <h3 className="section-heading">Environment Schema Summary (Key Names Only — Zero Values)</h3>
+          <h3 className="section-heading">Environment schema summary (key names only — zero values)</h3>
           {!result.envSummary ? (
             <div className="empty-state">
               No <code>.env</code> summary available (file missing or unreadable; see checks above).
@@ -155,22 +158,22 @@ export function PreflightPanel({
               <div className="meta-strip">
                 <StatusPill
                   status={result.envSummary.valid ? 'pass' : 'fail'}
-                  label={result.envSummary.valid ? 'env valid' : 'env invalid'}
+                  label={result.envSummary.valid ? 'Env valid' : 'Env invalid'}
                 />
                 <span className="meta-chip">
-                  Missing required <strong>{result.envSummary.missingRequired.length}</strong>
+                  Missing required <strong className="tabular-nums">{result.envSummary.missingRequired.length}</strong>
                 </span>
                 <span className="meta-chip">
-                  Placeholders <strong>{result.envSummary.placeholders.length}</strong>
+                  Placeholders <strong className="tabular-nums">{result.envSummary.placeholders.length}</strong>
                 </span>
                 <span className="meta-chip">
-                  Duplicates <strong>{result.envSummary.duplicateKeys.length}</strong>
+                  Duplicates <strong className="tabular-nums">{result.envSummary.duplicateKeys.length}</strong>
                 </span>
                 <span className="meta-chip">
-                  Derived errors <strong>{result.envSummary.derivedErrors.length}</strong>
+                  Derived errors <strong className="tabular-nums">{result.envSummary.derivedErrors.length}</strong>
                 </span>
                 <span className="meta-chip">
-                  Syntax errors <strong>{result.envSummary.syntaxErrors.length}</strong>
+                  Syntax errors <strong className="tabular-nums">{result.envSummary.syntaxErrors.length}</strong>
                 </span>
               </div>
 
@@ -182,7 +185,7 @@ export function PreflightPanel({
                 <div className="findings-grid">
                   {result.envSummary.missingRequired.length > 0 ? (
                     <div className="finding-box">
-                      <div className="finding-box-title">Missing Required Keys</div>
+                      <div className="finding-box-title">Missing required keys</div>
                       <div className="key-chip-list">
                         {result.envSummary.missingRequired.map((key) => (
                           <span className="key-chip" key={key}>
@@ -195,7 +198,7 @@ export function PreflightPanel({
 
                   {result.envSummary.duplicateKeys.length > 0 ? (
                     <div className="finding-box">
-                      <div className="finding-box-title">Duplicate Keys</div>
+                      <div className="finding-box-title">Duplicate keys</div>
                       <div className="key-chip-list">
                         {result.envSummary.duplicateKeys.map((dup) => (
                           <span className="key-chip" key={dup.key}>
@@ -208,7 +211,7 @@ export function PreflightPanel({
 
                   {result.envSummary.derivedErrors.length > 0 ? (
                     <div className="finding-box">
-                      <div className="finding-box-title">Derived URL Errors</div>
+                      <div className="finding-box-title">Derived URL errors</div>
                       {result.envSummary.derivedErrors.map((err) => (
                         <div className="mono" style={{ fontSize: '12px' }} key={err.key}>
                           {err.key} {err.line ? `(L${err.line}) ` : ''}→ {err.errorCode} (expected :{err.expectedPort})
@@ -219,7 +222,7 @@ export function PreflightPanel({
 
                   {result.envSummary.syntaxErrors.length > 0 ? (
                     <div className="finding-box">
-                      <div className="finding-box-title">Syntax Errors</div>
+                      <div className="finding-box-title">Syntax errors</div>
                       {result.envSummary.syntaxErrors.map((err, idx) => (
                         <div className="mono" style={{ fontSize: '12px' }} key={`${err.line}-${idx}`}>
                           Line {err.line}: {err.errorCode}
@@ -230,7 +233,7 @@ export function PreflightPanel({
 
                   {result.envSummary.missingFeatureDependent.length > 0 ? (
                     <div className="finding-box">
-                      <div className="finding-box-title">Missing Feature-Dependent Keys</div>
+                      <div className="finding-box-title">Missing feature-dependent keys</div>
                       {result.envSummary.missingFeatureDependent.map((item) => (
                         <div className="mono" style={{ fontSize: '12px' }} key={item.key}>
                           {item.key} ({item.feature} via {item.toggleKey})
@@ -248,11 +251,11 @@ export function PreflightPanel({
                     <div className="tier-card" key={tier}>
                       <div className="tier-card-header">
                         <span className="tier-name">{tier}</span>
-                        <span
-                          className={`pill ${tier === 'unclassified' && keys.length > 0 ? 'pill-warn' : 'pill-neutral'}`}
-                        >
-                          {keys.length}
-                        </span>
+                        <StatusPill
+                          status={tier === 'unclassified' && keys.length > 0 ? 'warn' : 'neutral'}
+                          label={String(keys.length)}
+                          icon="none"
+                        />
                       </div>
                       {keys.length === 0 ? (
                         <div className="subtle" style={{ fontSize: '12px' }}>
@@ -272,7 +275,7 @@ export function PreflightPanel({
                 })}
               </div>
 
-              <h3 className="section-heading">Detected CHANGE_ME_ Placeholders (Key, Line, Tier Only)</h3>
+              <h3 className="section-heading">Detected CHANGE_ME_ placeholders (key, line, tier only)</h3>
               {result.envSummary.placeholders.length === 0 ? (
                 <div className="empty-state">
                   No active <code>CHANGE_ME_</code> placeholders detected.
@@ -291,9 +294,9 @@ export function PreflightPanel({
                       {result.envSummary.placeholders.map((p) => (
                         <tr key={`${p.key}-${p.line}`}>
                           <td className="mono">{p.key}</td>
-                          <td className="mono">L{p.line}</td>
+                          <td className="mono tabular-nums">L{p.line}</td>
                           <td>
-                            <span className="pill pill-fail">{p.tier}</span>
+                            <StatusPill status="warn" label={p.tier} icon="none" />
                           </td>
                         </tr>
                       ))}
