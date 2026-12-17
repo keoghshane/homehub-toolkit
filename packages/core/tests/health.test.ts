@@ -152,4 +152,73 @@ describe('health.ts and health-parser.ts', () => {
     ]);
     assert.equal(JSON.stringify(checks).includes('DO_NOT_KEEP'), false);
   });
+
+  it('parses exact client-hub-template v1.1.0 dry-run output without leaking host, device, or banner text', () => {
+    const raw = [
+      'status=PASS failures=0',
+      'host=clienthub-test time=2026-12-17T00:59:28Z',
+      'disk / (/dev/mapper/ubuntu--vg-ubuntu--lv): OK (51% < 85%)',
+      'smart: SKIPPED (--skip-smart)',
+      'containers: OK (12/12 running/healthy)',
+      '[healthcheck] Dry-run mode: skipping HTTP ping.',
+    ].join('\n');
+
+    const checks = parseHealthcheckOutput(raw, 0, 42);
+    assert.deepEqual(checks, [
+      { check: 'disk.root', status: 'pass', durationMs: 0, errorCode: null },
+      { check: 'smart', status: 'skip', durationMs: 0, errorCode: null },
+      { check: 'containers', status: 'pass', durationMs: 0, errorCode: null },
+    ]);
+
+    const serialized = JSON.stringify(checks);
+    const forbiddenSubstrings = [
+      'clienthub-test',
+      '2026-12-17T00:59:28Z',
+      '/dev/mapper/ubuntu--vg-ubuntu--lv',
+      'ubuntu--vg',
+      '51%',
+      '--skip-smart',
+      '12/12',
+      '[healthcheck]',
+      'Dry-run mode',
+      'HTTP ping',
+    ];
+    for (const token of forbiddenSubstrings) {
+      assert.equal(serialized.includes(token), false, `Unexpected leaked token: ${token}`);
+    }
+  });
+
+  it('parses failing disk lines and INFO smart skipped lines without leaking raw prose', () => {
+    const raw = [
+      'status=FAIL failures=2',
+      'host=clienthub-test time=2026-12-17T01:00:00Z',
+      'disk / (/dev/mapper/ubuntu--vg-ubuntu--lv): FAIL (92% >= 85%)',
+      'disk /srv/hub (/dev/sdb1): FAIL (95% >= 85%)',
+      'INFO: smart check skipped (detect_virt: kvm)',
+      'containers: OK (12/12 running/healthy)',
+    ].join('\n');
+
+    const checks = parseHealthcheckOutput(raw, 1, 55);
+    assert.deepEqual(checks, [
+      { check: 'disk.root', status: 'fail', durationMs: 0, errorCode: 'CHECK_FAILED' },
+      { check: 'disk.srv_hub', status: 'fail', durationMs: 0, errorCode: 'CHECK_FAILED' },
+      { check: 'smart', status: 'skip', durationMs: 0, errorCode: null },
+      { check: 'containers', status: 'pass', durationMs: 0, errorCode: null },
+    ]);
+
+    const serialized = JSON.stringify(checks);
+    const forbiddenSubstrings = [
+      'clienthub-test',
+      '/dev/mapper/ubuntu--vg-ubuntu--lv',
+      '/dev/sdb1',
+      '92%',
+      '95%',
+      'detect_virt',
+      'kvm',
+      '12/12',
+    ];
+    for (const token of forbiddenSubstrings) {
+      assert.equal(serialized.includes(token), false, `Unexpected leaked token: ${token}`);
+    }
+  });
 });

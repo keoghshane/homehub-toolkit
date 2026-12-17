@@ -140,6 +140,57 @@ function tryParseKeyValueLine(line: string): NormalizedCheck | null {
   });
 }
 
+function normalizeDiskCheckName(mount: string): string {
+  const trimmed = mount.trim();
+  if (trimmed === '/' || trimmed.length === 0) {
+    return 'disk.root';
+  }
+  const withoutEdgeSlashes = trimmed.replace(/^\/+|\/+$/g, '');
+  if (withoutEdgeSlashes.length === 0) {
+    return 'disk.root';
+  }
+  const cleaned = withoutEdgeSlashes
+    .replace(/[^a-zA-Z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 64);
+  return cleaned.length > 0 ? `disk.${cleaned}` : 'disk.root';
+}
+
+function tryParseDiskLine(line: string): NormalizedCheck | null {
+  const diskMatch =
+    /^disk\s+([^(:]+?)(?:\s+\([^)]*\))?:\s*(PASS|OK|PASSED|SUCCESS|WARN|WARNING|FAIL|FAILED|ERROR|ERR|SKIP|SKIPPED)\b(.*)$/i.exec(
+      line,
+    );
+  if (!diskMatch?.[1] || !diskMatch[2]) {
+    return null;
+  }
+  const status = mapStatus(diskMatch[2]);
+  if (!status) {
+    return null;
+  }
+  const tail = diskMatch[3] ?? '';
+  const durationMs = extractDurationFromTail(tail);
+  const explicitCode = extractExplicitErrorCode(tail);
+  return normalizeCheck({
+    check: normalizeDiskCheckName(diskMatch[1]),
+    status,
+    durationMs,
+    errorCode: status === 'pass' || status === 'skip' ? null : (explicitCode ?? defaultErrorCodeForStatus(status)),
+  });
+}
+
+function tryParseInfoSkipLine(line: string): NormalizedCheck | null {
+  if (!/^(?:INFO:|\[INFO\])\s+smart(?:ctl)?\b.*\bskip(?:ped)?\b/i.test(line)) {
+    return null;
+  }
+  return normalizeCheck({
+    check: 'smart',
+    status: 'skip',
+    durationMs: 0,
+    errorCode: null,
+  });
+}
+
 function tryParseBracketOrPrefixLine(line: string): NormalizedCheck | null {
   // Format A: [PASS] check_name ...
   const bracketMatch = /^\[(PASS|OK|PASSED|SUCCESS|WARN|WARNING|FAIL|FAILED|ERROR|ERR|SKIP|SKIPPED)\]\s+([a-zA-Z0-9._:-]{1,64})(.*)$/i.exec(line);
@@ -215,9 +266,18 @@ export function parseHealthcheckOutput(
     const parsed =
       tryParseJsonLine(line) ??
       tryParseKeyValueLine(line) ??
+      tryParseDiskLine(line) ??
+      tryParseInfoSkipLine(line) ??
       tryParseBracketOrPrefixLine(line);
 
     if (parsed) {
+      if (
+        parsed.check === 'smart' &&
+        parsed.status === 'skip' &&
+        checks.some((c) => c.check === 'smart' && c.status === 'skip')
+      ) {
+        continue;
+      }
       checks.push(parsed);
     }
   }
