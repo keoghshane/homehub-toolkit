@@ -1,32 +1,30 @@
 import { useState, type FormEvent } from 'react';
 import { describeApiError, runDiagnostics } from '../api/client';
-import type { DiagnosticsResponse, TargetConfig } from '../api/types';
+import type { DiagnosticsResponse, OperatorSettings } from '../api/types';
 import { ChecksTable } from './ChecksTable';
 import { StatusPill } from './StatusPill';
 
 export function DiagnosticsPanel({
-  target,
-  onTargetChange,
+  settings,
   serverDiagnosticsRunning,
+  onOpenSettings,
   onRunCompleted,
 }: {
-  target: TargetConfig;
-  onTargetChange: (next: TargetConfig) => void;
+  settings: OperatorSettings;
   serverDiagnosticsRunning: boolean;
+  onOpenSettings: () => void;
   onRunCompleted: () => void;
 }) {
-  const [timeoutInput, setTimeoutInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorInfo, setErrorInfo] = useState<ReturnType<typeof describeApiError> | null>(null);
   const [result, setResult] = useState<DiagnosticsResponse | null>(null);
 
-  const parsedTimeout = timeoutInput.trim() === '' ? undefined : Number(timeoutInput);
+  const parsedTimeout = settings.timeoutMs.trim() === '' ? undefined : Number(settings.timeoutMs);
   const timeoutInvalid =
     parsedTimeout !== undefined && (!Number.isFinite(parsedTimeout) || parsedTimeout <= 0);
-  const timeoutExceedsProxy = parsedTimeout !== undefined && Number.isFinite(parsedTimeout) && parsedTimeout > 120_000;
-
+  const hasTemplate = settings.templateDir.trim().length > 0;
   const isLocked = loading || serverDiagnosticsRunning;
-  const canSubmit = target.templateDir.trim().length > 0 && !isLocked && !timeoutInvalid;
+  const canSubmit = hasTemplate && !isLocked && !timeoutInvalid;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -37,8 +35,8 @@ export function DiagnosticsPanel({
     setErrorInfo(null);
     try {
       const response = await runDiagnostics({
-        templateDir: target.templateDir,
-        profile: target.profile,
+        templateDir: settings.templateDir,
+        profile: settings.profile,
         ...(parsedTimeout !== undefined ? { timeoutMs: Math.round(parsedTimeout) } : {}),
       });
       setResult(response);
@@ -52,74 +50,65 @@ export function DiagnosticsPanel({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
       <form className="card" onSubmit={handleSubmit}>
         <div className="card-header">
           <div>
-            <h2 className="card-title">Dry-Run Diagnostics</h2>
-            <div className="muted" style={{ fontSize: '12px' }}>
+            <h2 className="card-title">Dry-run diagnostics</h2>
+            <div className="card-subtitle">
               Executes <code>scripts/healthcheck.sh --dry-run</code> (adding <code>--skip-smart</code> when VM profile is
-              enabled) behind an overlap lock. Raw script output is never persisted or returned.
+              enabled) behind an overlap lock. Raw output is never persisted or returned.
             </div>
           </div>
         </div>
 
-        <div className="form-row">
-          <label className="field field-grow">
-            <span className="field-label">Template Path (required)</span>
-            <input
-              className="input input-mono"
-              type="text"
-              placeholder="/srv/hub/client-hub-template"
-              value={target.templateDir}
-              onChange={(e) => onTargetChange({ ...target, templateDir: e.target.value })}
-            />
-          </label>
-
-          <label className="checkbox-pill">
-            <input
-              type="checkbox"
-              checked={target.profile === 'vm'}
-              onChange={(e) => onTargetChange({ ...target, profile: e.target.checked ? 'vm' : 'hardware' })}
-            />
-            <span>VM profile (VirtualBox / skip SMART)</span>
-          </label>
-
-          <label className="field" style={{ maxWidth: '190px' }}>
-            <span className="field-label">Timeout ms (optional)</span>
-            <input
-              className="input input-mono"
-              type="number"
-              min={1}
-              step={1000}
-              placeholder="30000"
-              value={timeoutInput}
-              onChange={(e) => setTimeoutInput(e.target.value)}
-            />
-          </label>
+        <div className="target-summary-strip">
+          <div className="target-summary-items">
+            <span className="meta-chip">
+              Template <strong className="mono">{settings.templateDir.trim() || 'Not configured'}</strong>
+            </span>
+            <span className="meta-chip">
+              Profile{' '}
+              <strong className="mono">
+                {settings.profile === 'vm' ? 'vm (VirtualBox / skip SMART)' : 'hardware'}
+              </strong>
+            </span>
+            <span className="meta-chip">
+              Timeout{' '}
+              <strong className="mono">
+                {parsedTimeout !== undefined && !timeoutInvalid ? `${Math.round(parsedTimeout)} ms` : '30000 ms (default)'}
+              </strong>
+            </span>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenSettings}>
+            Edit in Settings
+          </button>
         </div>
 
-        {timeoutInvalid ? (
-          <div className="banner banner-fail" role="alert">
-            <div className="banner-title">Invalid timeoutMs</div>
-            <div className="banner-body">Enter a positive integer in milliseconds, or leave blank for the 30000 ms default.</div>
+        {!hasTemplate ? (
+          <div className="banner banner-warn">
+            <div className="banner-header">
+              <span className="banner-title">Template Path required</span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenSettings}>
+                Configure in Settings
+              </button>
+            </div>
+            <div className="banner-body">
+              Set the local <code>client-hub-template</code> directory path in Settings before running diagnostics.
+            </div>
           </div>
         ) : null}
 
-        {timeoutExceedsProxy ? (
-          <div className="banner banner-warn">
-            <div className="banner-title">Timeout exceeds 120s Vite proxy window</div>
-            <div className="banner-body">
-              Requests longer than 120000 ms may time out in the dev proxy while the server continues running under the overlap lock.
-            </div>
+        {timeoutInvalid ? (
+          <div className="banner banner-fail" role="alert">
+            <div className="banner-title">Invalid timeout setting</div>
+            <div className="banner-body">Update Diagnostics Timeout ms in Settings to a positive integer or clear it.</div>
           </div>
         ) : null}
 
         <div className="form-actions">
           <span className="subtle" style={{ fontSize: '12px' }}>
-            {!target.templateDir.trim()
-              ? 'Enter a template directory path to enable diagnostics.'
-              : 'Runs under single-execution lock on apps/server.'}
+            Runs under single-execution lock on <code>apps/server</code>.
           </span>
           <button className="btn" type="submit" disabled={!canSubmit}>
             {loading ? 'Running Diagnostics...' : serverDiagnosticsRunning ? 'Lock Active...' : 'Run Diagnostics'}
@@ -143,7 +132,9 @@ export function DiagnosticsPanel({
       ) : null}
 
       {!result && !loading ? (
-        <div className="empty-state">No diagnostics run yet. Trigger diagnostics to view normalized pass, fail, and skip checks.</div>
+        <div className="empty-state">
+          No diagnostics run triggered in this session. Click <strong>Run Diagnostics</strong> to inspect pass, fail, and skip checks.
+        </div>
       ) : null}
 
       {result ? (
@@ -159,6 +150,19 @@ export function DiagnosticsPanel({
             <span className="meta-chip">
               Args <strong className="mono">{result.commandArgs.join(' ')}</strong>
             </span>
+            {result.containers ? (
+              <span className="meta-chip">
+                Applications{' '}
+                <strong className="mono">
+                  {result.containers.running}/{result.containers.total} running
+                </strong>
+              </span>
+            ) : null}
+            {result.diskRoot ? (
+              <span className="meta-chip">
+                Root Storage <strong className="mono">{result.diskRoot.usedPercent}% used</strong>
+              </span>
+            ) : null}
             <span className="meta-chip">
               Template <strong className="mono">{result.templateVersion}</strong>{' '}
               <span className="mono subtle">({result.templateCommit.slice(0, 7)})</span>

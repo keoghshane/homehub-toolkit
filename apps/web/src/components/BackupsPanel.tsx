@@ -1,26 +1,26 @@
 import { useState, type FormEvent } from 'react';
 import { describeApiError, runBackupInspect } from '../api/client';
-import type { BackupInspectResponse, TargetConfig } from '../api/types';
+import type { BackupInspectResponse, OperatorSettings } from '../api/types';
 import { ChecksTable } from './ChecksTable';
 import { StatusPill } from './StatusPill';
 
 export function BackupsPanel({
-  target,
-  onTargetChange,
+  settings,
+  onOpenSettings,
   onRunCompleted,
 }: {
-  target: TargetConfig;
-  onTargetChange: (next: TargetConfig) => void;
+  settings: OperatorSettings;
+  onOpenSettings: () => void;
   onRunCompleted: () => void;
 }) {
-  const [maxAgeInput, setMaxAgeInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorInfo, setErrorInfo] = useState<ReturnType<typeof describeApiError> | null>(null);
   const [result, setResult] = useState<BackupInspectResponse | null>(null);
 
-  const parsedMaxAge = maxAgeInput.trim() === '' ? undefined : Number(maxAgeInput);
+  const parsedMaxAge = settings.maxAgeHours.trim() === '' ? undefined : Number(settings.maxAgeHours);
   const maxAgeInvalid = parsedMaxAge !== undefined && (!Number.isFinite(parsedMaxAge) || parsedMaxAge <= 0);
-  const canSubmit = target.templateDir.trim().length > 0 && !loading && !maxAgeInvalid;
+  const hasTemplate = settings.templateDir.trim().length > 0;
+  const canSubmit = hasTemplate && !loading && !maxAgeInvalid;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -31,8 +31,8 @@ export function BackupsPanel({
     setErrorInfo(null);
     try {
       const response = await runBackupInspect({
-        templateDir: target.templateDir,
-        dataDir: target.dataDir,
+        templateDir: settings.templateDir,
+        dataDir: settings.dataDir,
         ...(parsedMaxAge !== undefined ? { maxAgeHours: parsedMaxAge } : {}),
       });
       setResult(response);
@@ -45,68 +45,62 @@ export function BackupsPanel({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
       <form className="card" onSubmit={handleSubmit}>
         <div className="card-header">
           <div>
-            <h2 className="card-title">Backup Archive Inspector (Levels 1 &amp; 2)</h2>
-            <div className="muted" style={{ fontSize: '12px' }}>
+            <h2 className="card-title">Backup archive inspector (Levels 1 &amp; 2)</h2>
+            <div className="card-subtitle">
               Inspects latest <code>immich-postgres-*.sql.gz</code> and <code>paperless-db-*.sql.gz</code> presence,
-              size, freshness (Level 1), and <code>gzip -t</code> integrity (Level 2). Defaults to{' '}
-              <code>HUB_DATA_DIR</code> or <code>/srv/hub/data</code>.
+              size, freshness (Level 1), and <code>gzip -t</code> integrity (Level 2).
             </div>
           </div>
         </div>
 
-        <div className="form-row">
-          <label className="field field-grow">
-            <span className="field-label">Template Path (required)</span>
-            <input
-              className="input input-mono"
-              type="text"
-              placeholder="/srv/hub/client-hub-template"
-              value={target.templateDir}
-              onChange={(e) => onTargetChange({ ...target, templateDir: e.target.value })}
-            />
-          </label>
-
-          <label className="field field-grow">
-            <span className="field-label">Data Dir (optional)</span>
-            <input
-              className="input input-mono"
-              type="text"
-              placeholder="/srv/hub/data"
-              value={target.dataDir}
-              onChange={(e) => onTargetChange({ ...target, dataDir: e.target.value })}
-            />
-          </label>
-
-          <label className="field" style={{ maxWidth: '190px' }}>
-            <span className="field-label">Max Age Hours (optional)</span>
-            <input
-              className="input input-mono"
-              type="number"
-              min={1}
-              step={1}
-              placeholder="36"
-              value={maxAgeInput}
-              onChange={(e) => setMaxAgeInput(e.target.value)}
-            />
-          </label>
+        <div className="target-summary-strip">
+          <div className="target-summary-items">
+            <span className="meta-chip">
+              Template <strong className="mono">{settings.templateDir.trim() || 'Not configured'}</strong>
+            </span>
+            <span className="meta-chip">
+              Data Dir <strong className="mono">{settings.dataDir.trim() || '/srv/hub/data (default)'}</strong>
+            </span>
+            <span className="meta-chip">
+              Max Age{' '}
+              <strong className="mono">
+                {parsedMaxAge !== undefined && !maxAgeInvalid ? `${parsedMaxAge}h` : '36h (default)'}
+              </strong>
+            </span>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenSettings}>
+            Edit in Settings
+          </button>
         </div>
+
+        {!hasTemplate ? (
+          <div className="banner banner-warn">
+            <div className="banner-header">
+              <span className="banner-title">Template Path required</span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenSettings}>
+                Configure in Settings
+              </button>
+            </div>
+            <div className="banner-body">
+              Set the local <code>client-hub-template</code> directory path in Settings before inspecting backups.
+            </div>
+          </div>
+        ) : null}
 
         {maxAgeInvalid ? (
           <div className="banner banner-fail" role="alert">
-            <div className="banner-title">Invalid maxAgeHours</div>
-            <div className="banner-body">Enter a positive number of hours, or leave blank for the 36h default.</div>
+            <div className="banner-title">Invalid Max Age Hours setting</div>
+            <div className="banner-body">Update Backup Max Age Hours in Settings to a positive number or clear it.</div>
           </div>
         ) : null}
 
         <div className="form-actions">
           <span className="subtle" style={{ fontSize: '12px' }}>
-            {!target.templateDir.trim()
-              ? 'Enter a template directory path to inspect dump archives.'
-              : 'Checks archive files under <dataDir>/db-dumps.'}
+            Checks archive files under <code>&lt;dataDir&gt;/db-dumps</code> (expects mode <code>0640</code>).
           </span>
           <button className="btn" type="submit" disabled={!canSubmit}>
             {loading ? 'Inspecting Backups...' : 'Inspect Backups'}
@@ -132,10 +126,13 @@ export function BackupsPanel({
               <StatusPill status="scope" label="L1_L2_ARCHIVE_ONLY" />
             </div>
             <div className="banner-body">
-              This inspector checks file existence, size, freshness, and gzip integrity only. It does NOT verify SQL validity or prove application recovery (Levels 3–4 are future work).
+              This inspector checks file existence, size, freshness, and gzip integrity only. It does NOT verify SQL
+              validity or prove application recovery (Levels 3–4 restore drills are future work).
             </div>
           </div>
-          <div className="empty-state">No backup inspection run yet. Click Inspect Backups to check dump archives.</div>
+          <div className="empty-state">
+            No backup inspection run triggered in this session. Click <strong>Inspect Backups</strong> to check dump archives.
+          </div>
         </>
       ) : null}
 

@@ -105,6 +105,8 @@ export async function runCli(argv: readonly string[]): Promise<number> {
         startedAt: result.startedAt,
         finishedAt: result.finishedAt,
         durationMs: result.durationMs,
+        containers: result.containers,
+        diskRoot: result.diskRoot,
         checks: result.checks,
       });
       process.stdout.write(`${JSON.stringify({ runId: recorded.id, ...result }, null, 2)}\n`);

@@ -1,9 +1,20 @@
 export type Profile = 'hardware' | 'vm';
 
-export interface TargetConfig {
+export interface OperatorSettings {
   templateDir: string;
   dataDir: string;
   profile: Profile;
+  maxAgeHours: string;
+  timeoutMs: string;
+}
+
+export interface ContainerSummary {
+  running: number;
+  total: number;
+}
+
+export interface DiskRootSummary {
+  usedPercent: number;
 }
 
 export type CheckStatus = 'pass' | 'warn' | 'fail' | 'skip';
@@ -112,6 +123,8 @@ export interface DiagnosticsResponse {
   startedAt: string;
   finishedAt: string;
   durationMs: number;
+  containers: ContainerSummary | null;
+  diskRoot: DiskRootSummary | null;
   checks: NormalizedCheck[];
 }
 
@@ -161,6 +174,8 @@ export interface RunSummary {
   startedAt: string;
   finishedAt: string;
   durationMs: number;
+  containers: ContainerSummary | null;
+  diskRoot: DiskRootSummary | null;
   checkCount: number;
 }
 

@@ -3,17 +3,19 @@ import { access, constants, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { readTemplateGitInfo } from './git.js';
-import { parseHealthcheckOutput } from './health-parser.js';
+import { parseHealthcheckReport, type ParsedHealthcheckReport } from './health-parser.js';
 import {
   aggregateRunStatus,
   minimalSafeSubprocessEnv,
   normalizeCheck,
+  type ContainerSummary,
+  type DiskRootSummary,
   type NormalizedCheck,
   type Profile,
   type RunStatus,
 } from './types.js';
 
-export { parseHealthcheckOutput } from './health-parser.js';
+export { parseHealthcheckOutput, parseHealthcheckReport, type ParsedHealthcheckReport } from './health-parser.js';
 
 const execFileAsync = promisify(execFile);
 const DEFAULT_HEALTHCHECK_TIMEOUT_MS = 30_000;
@@ -67,6 +69,8 @@ export interface DiagnosticsResult {
   startedAt: string;
   finishedAt: string;
   durationMs: number;
+  containers: ContainerSummary | null;
+  diskRoot: DiskRootSummary | null;
   checks: NormalizedCheck[];
 }
 
@@ -127,6 +131,8 @@ export async function runDiagnostics(options: DiagnosticsOptions): Promise<Diagn
         startedAt: startedAtDate.toISOString(),
         finishedAt: finishedAtDate.toISOString(),
         durationMs: Math.max(0, finishedAtDate.getTime() - startMs),
+        containers: null,
+        diskRoot: null,
         checks,
       };
     }
@@ -156,6 +162,8 @@ export async function runDiagnostics(options: DiagnosticsOptions): Promise<Diagn
         startedAt: startedAtDate.toISOString(),
         finishedAt: finishedAtDate.toISOString(),
         durationMs: Math.max(0, finishedAtDate.getTime() - startMs),
+        containers: null,
+        diskRoot: null,
         checks,
       };
     }
@@ -182,12 +190,14 @@ export async function runDiagnostics(options: DiagnosticsOptions): Promise<Diagn
         startedAt: startedAtDate.toISOString(),
         finishedAt: finishedAtDate.toISOString(),
         durationMs: Math.max(0, finishedAtDate.getTime() - startMs),
+        containers: null,
+        diskRoot: null,
         checks,
       };
     }
 
     const execStart = Date.now();
-    let checks: NormalizedCheck[];
+    let parsedReport: ParsedHealthcheckReport;
 
     try {
       const { stdout } = await execFileAsync(scriptPath, [...commandArgs], {
@@ -197,21 +207,25 @@ export async function runDiagnostics(options: DiagnosticsOptions): Promise<Diagn
         env: minimalSafeSubprocessEnv(),
       });
       const execDuration = Date.now() - execStart;
-      // Only allowlisted normalized fields are extracted; raw stdout/stderr are discarded.
-      checks = parseHealthcheckOutput(stdout, 0, execDuration);
+      // Only allowlisted normalized fields and numeric counts are extracted; raw stdout/stderr are discarded.
+      parsedReport = parseHealthcheckReport(stdout, 0, execDuration);
     } catch (rawErr: unknown) {
       const execDuration = Date.now() - execStart;
       const err = (typeof rawErr === 'object' && rawErr !== null ? rawErr : {}) as ExecFileErrorShape;
 
       if (isTimeoutError(err)) {
-        checks = [
-          normalizeCheck({
-            check: 'healthcheck.exec',
-            status: 'fail',
-            durationMs: execDuration,
-            errorCode: 'EXEC_TIMEOUT',
-          }),
-        ];
+        parsedReport = {
+          checks: [
+            normalizeCheck({
+              check: 'healthcheck.exec',
+              status: 'fail',
+              durationMs: execDuration,
+              errorCode: 'EXEC_TIMEOUT',
+            }),
+          ],
+          containers: null,
+          diskRoot: null,
+        };
       } else if (typeof err.code === 'number') {
         const stdoutStr =
           typeof err.stdout === 'string'
@@ -219,16 +233,20 @@ export async function runDiagnostics(options: DiagnosticsOptions): Promise<Diagn
             : Buffer.isBuffer(err.stdout)
               ? err.stdout.toString('utf8')
               : '';
-        checks = parseHealthcheckOutput(stdoutStr, err.code, execDuration);
+        parsedReport = parseHealthcheckReport(stdoutStr, err.code, execDuration);
       } else {
-        checks = [
-          normalizeCheck({
-            check: 'healthcheck.exec',
-            status: 'fail',
-            durationMs: execDuration,
-            errorCode: 'EXEC_FAILED',
-          }),
-        ];
+        parsedReport = {
+          checks: [
+            normalizeCheck({
+              check: 'healthcheck.exec',
+              status: 'fail',
+              durationMs: execDuration,
+              errorCode: 'EXEC_FAILED',
+            }),
+          ],
+          containers: null,
+          diskRoot: null,
+        };
       }
     }
 
@@ -239,11 +257,13 @@ export async function runDiagnostics(options: DiagnosticsOptions): Promise<Diagn
       templateVersion: gitInfo.templateVersion,
       templateCommit: gitInfo.templateCommit,
       commandArgs,
-      status: aggregateRunStatus(checks),
+      status: aggregateRunStatus(parsedReport.checks),
       startedAt: startedAtDate.toISOString(),
       finishedAt: finishedAtDate.toISOString(),
       durationMs: Math.max(0, finishedAtDate.getTime() - startMs),
-      checks,
+      containers: parsedReport.containers,
+      diskRoot: parsedReport.diskRoot,
+      checks: parsedReport.checks,
     };
   } finally {
     lock.release();

@@ -4,10 +4,14 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
   normalizeCheck,
+  sanitizeContainerSummary,
+  sanitizeDiskRootSummary,
   sanitizeDurationMs,
   sanitizeTemplateCommit,
   sanitizeTemplateVersion,
   type CheckStatus,
+  type ContainerSummary,
+  type DiskRootSummary,
   type NormalizedCheck,
   type Profile,
   type RunKind,
@@ -25,6 +29,8 @@ export interface RecordRunInput {
   startedAt: string;
   finishedAt: string;
   durationMs: number;
+  containers?: ContainerSummary | null;
+  diskRoot?: DiskRootSummary | null;
   checks: readonly NormalizedCheck[];
 }
 
@@ -38,6 +44,8 @@ export interface RunSummary {
   startedAt: string;
   finishedAt: string;
   durationMs: number;
+  containers: ContainerSummary | null;
+  diskRoot: DiskRootSummary | null;
   checkCount: number;
 }
 
@@ -55,6 +63,9 @@ interface RunRow {
   started_at: string;
   finished_at: string;
   duration_ms: number;
+  containers_running: number | null;
+  containers_total: number | null;
+  disk_root_used_percent: number | null;
   check_count?: number;
 }
 
@@ -68,6 +79,21 @@ interface RunCheckRow {
 const VALID_KINDS: ReadonlySet<RunKind> = new Set(['preflight', 'diagnostics', 'backup_inspect']);
 const VALID_PROFILES: ReadonlySet<Profile> = new Set(['hardware', 'vm']);
 const VALID_RUN_STATUSES: ReadonlySet<RunStatus> = new Set(['pass', 'warn', 'fail']);
+
+function mapRunMetrics(row: Pick<RunRow, 'containers_running' | 'containers_total' | 'disk_root_used_percent'>): {
+  containers: ContainerSummary | null;
+  diskRoot: DiskRootSummary | null;
+} {
+  const containers =
+    typeof row.containers_running === 'number' && typeof row.containers_total === 'number'
+      ? sanitizeContainerSummary({ running: row.containers_running, total: row.containers_total })
+      : null;
+  const diskRoot =
+    typeof row.disk_root_used_percent === 'number'
+      ? sanitizeDiskRootSummary({ usedPercent: row.disk_root_used_percent })
+      : null;
+  return { containers, diskRoot };
+}
 
 export class RunLogDb {
   private readonly db: DatabaseSync;
@@ -97,7 +123,10 @@ export class RunLogDb {
         status TEXT NOT NULL,
         started_at TEXT NOT NULL,
         finished_at TEXT NOT NULL,
-        duration_ms INTEGER NOT NULL
+        duration_ms INTEGER NOT NULL,
+        containers_running INTEGER,
+        containers_total INTEGER,
+        disk_root_used_percent INTEGER
       );
 
       CREATE TABLE IF NOT EXISTS run_checks (
@@ -113,6 +142,18 @@ export class RunLogDb {
       CREATE INDEX IF NOT EXISTS idx_runs_started_at ON runs(started_at DESC);
       CREATE INDEX IF NOT EXISTS idx_run_checks_run_id ON run_checks(run_id);
     `);
+
+    const columns = this.db.prepare('PRAGMA table_info(runs)').all() as Array<{ name?: string }>;
+    const colNames = new Set(columns.map((c) => c.name));
+    if (!colNames.has('containers_running')) {
+      this.db.exec('ALTER TABLE runs ADD COLUMN containers_running INTEGER;');
+    }
+    if (!colNames.has('containers_total')) {
+      this.db.exec('ALTER TABLE runs ADD COLUMN containers_total INTEGER;');
+    }
+    if (!colNames.has('disk_root_used_percent')) {
+      this.db.exec('ALTER TABLE runs ADD COLUMN disk_root_used_percent INTEGER;');
+    }
   }
 
   /**
@@ -129,12 +170,25 @@ export class RunLogDb {
     const durationMs = sanitizeDurationMs(input.durationMs);
     const startedAt = new Date(input.startedAt).toISOString();
     const finishedAt = new Date(input.finishedAt).toISOString();
+    const containers = sanitizeContainerSummary(input.containers);
+    const diskRoot = sanitizeDiskRootSummary(input.diskRoot);
     const normalizedChecks = input.checks.map((c) => normalizeCheck(c));
 
     const insertRunStmt = this.db.prepare(`
       INSERT INTO runs (
-        id, kind, template_version, template_commit, profile, status, started_at, finished_at, duration_ms
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        id,
+        kind,
+        template_version,
+        template_commit,
+        profile,
+        status,
+        started_at,
+        finished_at,
+        duration_ms,
+        containers_running,
+        containers_total,
+        disk_root_used_percent
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const insertCheckStmt = this.db.prepare(`
@@ -155,6 +209,9 @@ export class RunLogDb {
         startedAt,
         finishedAt,
         durationMs,
+        containers ? containers.running : null,
+        containers ? containers.total : null,
+        diskRoot ? diskRoot.usedPercent : null,
       );
 
       for (const item of normalizedChecks) {
@@ -177,6 +234,8 @@ export class RunLogDb {
       startedAt,
       finishedAt,
       durationMs,
+      containers,
+      diskRoot,
       checkCount: normalizedChecks.length,
       checks: normalizedChecks,
     };
@@ -197,6 +256,9 @@ export class RunLogDb {
         r.started_at,
         r.finished_at,
         r.duration_ms,
+        r.containers_running,
+        r.containers_total,
+        r.disk_root_used_percent,
         (SELECT COUNT(*) FROM run_checks rc WHERE rc.run_id = r.id) AS check_count
       FROM runs r
       ORDER BY r.started_at DESC, r.rowid DESC
@@ -204,24 +266,40 @@ export class RunLogDb {
     `);
 
     const rows = stmt.all(safeLimit, safeOffset) as unknown as RunRow[];
-    return rows.map((row) => ({
-      id: row.id,
-      kind: row.kind as RunKind,
-      templateVersion: row.template_version,
-      templateCommit: row.template_commit,
-      profile: row.profile as Profile,
-      status: row.status as RunStatus,
-      startedAt: row.started_at,
-      finishedAt: row.finished_at,
-      durationMs: row.duration_ms,
-      checkCount: Number(row.check_count ?? 0),
-    }));
+    return rows.map((row) => {
+      const metrics = mapRunMetrics(row);
+      return {
+        id: row.id,
+        kind: row.kind as RunKind,
+        templateVersion: row.template_version,
+        templateCommit: row.template_commit,
+        profile: row.profile as Profile,
+        status: row.status as RunStatus,
+        startedAt: row.started_at,
+        finishedAt: row.finished_at,
+        durationMs: row.duration_ms,
+        containers: metrics.containers,
+        diskRoot: metrics.diskRoot,
+        checkCount: Number(row.check_count ?? 0),
+      };
+    });
   }
 
   public getRunById(id: string): RunDetail | null {
     const runStmt = this.db.prepare(`
       SELECT
-        id, kind, template_version, template_commit, profile, status, started_at, finished_at, duration_ms
+        id,
+        kind,
+        template_version,
+        template_commit,
+        profile,
+        status,
+        started_at,
+        finished_at,
+        duration_ms,
+        containers_running,
+        containers_total,
+        disk_root_used_percent
       FROM runs
       WHERE id = ?
     `);
@@ -244,6 +322,7 @@ export class RunLogDb {
       errorCode: c.error_code,
     }));
 
+    const metrics = mapRunMetrics(row);
     return {
       id: row.id,
       kind: row.kind as RunKind,
@@ -254,6 +333,8 @@ export class RunLogDb {
       startedAt: row.started_at,
       finishedAt: row.finished_at,
       durationMs: row.duration_ms,
+      containers: metrics.containers,
+      diskRoot: metrics.diskRoot,
       checkCount: checks.length,
       checks,
     };

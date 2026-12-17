@@ -46,9 +46,10 @@ function createServerFixture(): {
     '#!/usr/bin/env bash',
     'sleep 0.15',
     `echo "RAW_LEAK=${SUBPROCESS_SECRET}"`,
-    'echo "[PASS] docker_daemon (11ms)"',
+    'echo "disk / (/dev/vda1): OK (48% < 85%)"',
+    'echo "containers: OK (12/12 running/healthy)"',
     'if [[ "$*" == *"--skip-smart"* ]]; then',
-    '  echo "[SKIP] smart_health"',
+    '  echo "smart: SKIPPED (--skip-smart)"',
     'fi',
     'exit 0',
   ].join('\n') + '\n';
@@ -104,7 +105,7 @@ describe('Fastify server API and loopback binding', () => {
       assert.equal(healthRes.statusCode, 200);
       const healthJson = healthRes.json();
       assert.equal(healthJson.ok, true);
-      assert.equal(healthJson.version, '0.1.2');
+      assert.equal(healthJson.version, '0.1.3');
       assert.equal(healthJson.bindHost, '127.0.0.1');
       assert.equal(healthJson.compatibleTemplateVersion, 'v1.1.1');
 
@@ -141,6 +142,9 @@ describe('Fastify server API and loopback binding', () => {
       assert.equal(conflictDiag.json().errorCode, 'DIAGNOSTICS_ALREADY_RUNNING');
       assert.equal(okDiag.body.includes(SUBPROCESS_SECRET), false);
       assert.equal(okDiag.body.includes('RAW_LEAK'), false);
+      const diagJson = okDiag.json();
+      assert.deepEqual(diagJson.containers, { running: 12, total: 12 });
+      assert.deepEqual(diagJson.diskRoot, { usedPercent: 48 });
 
       // POST /api/backups/inspect
       const backupRes = await app.inject({
@@ -158,15 +162,20 @@ describe('Fastify server API and loopback binding', () => {
       assert.equal(runsRes.statusCode, 200);
       const runsJson = runsRes.json();
       assert.equal(runsJson.runs.length, 3);
+      const diagSummary = runsJson.runs.find((r: { kind: string }) => r.kind === 'diagnostics');
+      assert.deepEqual(diagSummary?.containers, { running: 12, total: 12 });
+      assert.deepEqual(diagSummary?.diskRoot, { usedPercent: 48 });
 
       // GET /api/runs/:id
       const runDetailRes = await app.inject({
         method: 'GET',
-        url: `/api/runs/${preflightJson.runId}`,
+        url: `/api/runs/${diagJson.runId}`,
       });
       assert.equal(runDetailRes.statusCode, 200);
       const runDetail = runDetailRes.json();
-      assert.equal(runDetail.id, preflightJson.runId);
+      assert.equal(runDetail.id, diagJson.runId);
+      assert.deepEqual(runDetail.containers, { running: 12, total: 12 });
+      assert.deepEqual(runDetail.diskRoot, { usedPercent: 48 });
       assert.ok(Array.isArray(runDetail.checks));
       assert.equal(runDetailRes.body.includes(SECRET_SENTINEL), false);
 

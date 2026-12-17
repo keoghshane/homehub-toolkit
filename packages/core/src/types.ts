@@ -1,4 +1,4 @@
-export const TOOLKIT_VERSION = '0.1.2';
+export const TOOLKIT_VERSION = '0.1.3';
 export const COMPATIBLE_TEMPLATE_VERSION = 'v1.1.1';
 
 export type Profile = 'hardware' | 'vm';
@@ -17,11 +17,53 @@ export interface NormalizedCheck {
   errorCode: string | null;
 }
 
+export interface ContainerSummary {
+  running: number;
+  total: number;
+}
+
+export interface DiskRootSummary {
+  usedPercent: number;
+}
+
 export interface TemplateGitInfo {
   templateVersion: string;
   templateCommit: string;
   isGitRepo: boolean;
   isCompatibleTag: boolean;
+}
+
+export function sanitizeContainerSummary(
+  raw: ContainerSummary | null | undefined,
+): ContainerSummary | null {
+  if (!raw) {
+    return null;
+  }
+  const { running, total } = raw;
+  if (
+    !Number.isInteger(running) ||
+    !Number.isInteger(total) ||
+    running < 0 ||
+    total < 0 ||
+    running > total ||
+    total > 10_000
+  ) {
+    return null;
+  }
+  return { running, total };
+}
+
+export function sanitizeDiskRootSummary(
+  raw: DiskRootSummary | null | undefined,
+): DiskRootSummary | null {
+  if (!raw) {
+    return null;
+  }
+  const { usedPercent } = raw;
+  if (!Number.isInteger(usedPercent) || usedPercent < 0 || usedPercent > 100) {
+    return null;
+  }
+  return { usedPercent };
 }
 
 export function sanitizeCheckName(raw: string): string {

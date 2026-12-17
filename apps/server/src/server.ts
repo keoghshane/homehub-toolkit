@@ -204,6 +204,8 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
         startedAt: result.startedAt,
         finishedAt: result.finishedAt,
         durationMs: result.durationMs,
+        containers: result.containers,
+        diskRoot: result.diskRoot,
         checks: result.checks,
       });
 

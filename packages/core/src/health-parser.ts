@@ -1,9 +1,13 @@
 import {
   normalizeCheck,
   sanitizeCheckName,
+  sanitizeContainerSummary,
+  sanitizeDiskRootSummary,
   sanitizeDurationMs,
   sanitizeErrorCode,
   type CheckStatus,
+  type ContainerSummary,
+  type DiskRootSummary,
   type NormalizedCheck,
 } from './types.js';
 
@@ -249,13 +253,78 @@ function tryParseBracketOrPrefixLine(line: string): NormalizedCheck | null {
   return null;
 }
 
-export function parseHealthcheckOutput(
+export interface ParsedHealthcheckReport {
+  checks: NormalizedCheck[];
+  containers: ContainerSummary | null;
+  diskRoot: DiskRootSummary | null;
+}
+
+function extractContainersFromLine(line: string, checkName: string): ContainerSummary | null {
+  if (checkName !== 'containers') {
+    return null;
+  }
+
+  if (line.startsWith('{') && line.endsWith('}')) {
+    try {
+      const obj = JSON.parse(line) as Record<string, unknown>;
+      if (typeof obj.running === 'number' && typeof obj.total === 'number') {
+        return sanitizeContainerSummary({ running: obj.running, total: obj.total });
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  const ratioMatch = /\b(\d{1,5})\s*\/\s*(\d{1,5})\b/.exec(line);
+  if (!ratioMatch?.[1] || !ratioMatch[2]) {
+    return null;
+  }
+  return sanitizeContainerSummary({
+    running: Number(ratioMatch[1]),
+    total: Number(ratioMatch[2]),
+  });
+}
+
+function extractDiskRootFromLine(line: string, checkName: string): DiskRootSummary | null {
+  if (checkName !== 'disk.root' && checkName !== 'disk_root') {
+    return null;
+  }
+
+  if (line.startsWith('{') && line.endsWith('}')) {
+    try {
+      const obj = JSON.parse(line) as Record<string, unknown>;
+      if (typeof obj.usedPercent === 'number') {
+        return sanitizeDiskRootSummary({ usedPercent: obj.usedPercent });
+      }
+      if (typeof obj.used_percent === 'number') {
+        return sanitizeDiskRootSummary({ usedPercent: obj.used_percent });
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  const diskTailMatch =
+    /^disk\s+\/(?:\s+\([^)]*\))?:\s*(?:PASS|OK|PASSED|SUCCESS|WARN|WARNING|FAIL|FAILED|ERROR|ERR|SKIP|SKIPPED)\b(.*)$/i.exec(
+      line,
+    );
+  const targetText = diskTailMatch?.[1] ?? line;
+  const pctMatch = /\b(\d{1,3})%/.exec(targetText);
+  if (!pctMatch?.[1]) {
+    return null;
+  }
+  return sanitizeDiskRootSummary({ usedPercent: Number(pctMatch[1]) });
+}
+
+export function parseHealthcheckReport(
   stdout: string,
   exitCode: number,
   totalDurationMs: number,
-): NormalizedCheck[] {
+): ParsedHealthcheckReport {
   const lines = stdout.split(/\r?\n/);
   const checks: NormalizedCheck[] = [];
+  let containers: ContainerSummary | null = null;
+  let diskRoot: DiskRootSummary | null = null;
 
   for (const rawLine of lines) {
     const line = rawLine.trim();
@@ -279,6 +348,13 @@ export function parseHealthcheckOutput(
         continue;
       }
       checks.push(parsed);
+
+      if (containers === null) {
+        containers = extractContainersFromLine(line, parsed.check);
+      }
+      if (diskRoot === null) {
+        diskRoot = extractDiskRootFromLine(line, parsed.check);
+      }
     }
   }
 
@@ -302,5 +378,17 @@ export function parseHealthcheckOutput(
     );
   }
 
-  return checks;
+  return {
+    checks,
+    containers,
+    diskRoot,
+  };
+}
+
+export function parseHealthcheckOutput(
+  stdout: string,
+  exitCode: number,
+  totalDurationMs: number,
+): NormalizedCheck[] {
+  return parseHealthcheckReport(stdout, exitCode, totalDurationMs).checks;
 }

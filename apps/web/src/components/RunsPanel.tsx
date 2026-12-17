@@ -81,12 +81,12 @@ export function RunsPanel({ refreshToken }: { refreshToken: number }) {
   }, [runs, kindFilter, statusFilter]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
       <section className="card" aria-label="Run History">
         <div className="card-header">
           <div>
-            <h2 className="card-title">SQLite Run History</h2>
-            <div className="muted" style={{ fontSize: '12px' }}>
+            <h2 className="card-title">SQLite run history</h2>
+            <div className="card-subtitle">
               Saved runs from <code>GET /api/runs</code>. Click any row to load its saved summary via{' '}
               <code>GET /api/runs/:id</code>.
             </div>
@@ -138,7 +138,7 @@ export function RunsPanel({ refreshToken }: { refreshToken: number }) {
         ) : filteredRuns.length === 0 ? (
           <div className="empty-state">
             {runs.length === 0
-              ? 'No runs recorded yet. Execute Preflight, Diagnostics, or Backup Inspect to create a run log entry.'
+              ? 'No runs recorded yet. Execute Deployment preflight, Diagnostics, or Backups & Recovery to create a run log entry.'
               : 'No runs match the selected filters.'}
           </div>
         ) : (
@@ -254,6 +254,19 @@ export function RunsPanel({ refreshToken }: { refreshToken: number }) {
                 <span className="meta-chip">
                   Profile <strong className="mono">{detail.kind === 'backup_inspect' ? '—' : detail.profile}</strong>
                 </span>
+                {detail.containers ? (
+                  <span className="meta-chip">
+                    Containers{' '}
+                    <strong className="mono">
+                      {detail.containers.running}/{detail.containers.total}
+                    </strong>
+                  </span>
+                ) : null}
+                {detail.diskRoot ? (
+                  <span className="meta-chip">
+                    Root Disk <strong className="mono">{detail.diskRoot.usedPercent}%</strong>
+                  </span>
+                ) : null}
                 <span className="meta-chip">
                   Template <strong className="mono">{detail.templateVersion}</strong>{' '}
                   <span className="mono subtle">({detail.templateCommit})</span>

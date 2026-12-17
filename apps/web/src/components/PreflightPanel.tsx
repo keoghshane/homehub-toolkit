@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { describeApiError, runPreflight } from '../api/client';
-import type { EnvTierBucket, PreflightResponse, TargetConfig } from '../api/types';
+import type { EnvTierBucket, OperatorSettings, PreflightResponse } from '../api/types';
 import { ChecksTable } from './ChecksTable';
 import { StatusPill } from './StatusPill';
 
@@ -13,19 +13,20 @@ const TIER_ORDER: readonly EnvTierBucket[] = [
 ];
 
 export function PreflightPanel({
-  target,
-  onTargetChange,
+  settings,
+  onOpenSettings,
   onRunCompleted,
 }: {
-  target: TargetConfig;
-  onTargetChange: (next: TargetConfig) => void;
+  settings: OperatorSettings;
+  onOpenSettings: () => void;
   onRunCompleted: () => void;
 }) {
   const [loading, setLoading] = useState(false);
   const [errorInfo, setErrorInfo] = useState<ReturnType<typeof describeApiError> | null>(null);
   const [result, setResult] = useState<PreflightResponse | null>(null);
 
-  const canSubmit = target.templateDir.trim().length > 0 && !loading;
+  const hasTemplate = settings.templateDir.trim().length > 0;
+  const canSubmit = hasTemplate && !loading;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -36,9 +37,9 @@ export function PreflightPanel({
     setErrorInfo(null);
     try {
       const response = await runPreflight({
-        templateDir: target.templateDir,
-        dataDir: target.dataDir,
-        profile: target.profile,
+        templateDir: settings.templateDir,
+        dataDir: settings.dataDir,
+        profile: settings.profile,
       });
       setResult(response);
       onRunCompleted();
@@ -50,55 +51,55 @@ export function PreflightPanel({
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
       <form className="card" onSubmit={handleSubmit}>
         <div className="card-header">
           <div>
-            <h2 className="card-title">Preflight Validation</h2>
-            <div className="muted" style={{ fontSize: '12px' }}>
+            <h2 className="card-title">Deployment preflight</h2>
+            <div className="card-subtitle">
               Validates template path, git tag/commit, 4-tier <code>.env</code> schema (without values), writable{' '}
-              <code>db-dumps</code> (defaults to <code>HUB_DATA_DIR</code> or <code>/srv/hub/data</code>), and{' '}
-              <code>compose.vm.yaml</code> when VM profile is active.
+              <code>db-dumps</code>, and <code>compose.vm.yaml</code> when VM profile is active.
             </div>
           </div>
         </div>
 
-        <div className="form-row">
-          <label className="field field-grow">
-            <span className="field-label">Template Path (required)</span>
-            <input
-              className="input input-mono"
-              type="text"
-              placeholder="/srv/hub/client-hub-template"
-              value={target.templateDir}
-              onChange={(e) => onTargetChange({ ...target, templateDir: e.target.value })}
-            />
-          </label>
-          <label className="field field-grow">
-            <span className="field-label">Data Dir (optional)</span>
-            <input
-              className="input input-mono"
-              type="text"
-              placeholder="/srv/hub/data"
-              value={target.dataDir}
-              onChange={(e) => onTargetChange({ ...target, dataDir: e.target.value })}
-            />
-          </label>
-          <label className="checkbox-pill">
-            <input
-              type="checkbox"
-              checked={target.profile === 'vm'}
-              onChange={(e) => onTargetChange({ ...target, profile: e.target.checked ? 'vm' : 'hardware' })}
-            />
-            <span>VM profile (VirtualBox / skip SMART)</span>
-          </label>
+        <div className="target-summary-strip">
+          <div className="target-summary-items">
+            <span className="meta-chip">
+              Template <strong className="mono">{settings.templateDir.trim() || 'Not configured'}</strong>
+            </span>
+            <span className="meta-chip">
+              Data Dir <strong className="mono">{settings.dataDir.trim() || '/srv/hub/data (default)'}</strong>
+            </span>
+            <span className="meta-chip">
+              Profile{' '}
+              <strong className="mono">
+                {settings.profile === 'vm' ? 'vm (VirtualBox / skip SMART)' : 'hardware'}
+              </strong>
+            </span>
+          </div>
+          <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenSettings}>
+            Edit in Settings
+          </button>
         </div>
+
+        {!hasTemplate ? (
+          <div className="banner banner-warn">
+            <div className="banner-header">
+              <span className="banner-title">Template Path required</span>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={onOpenSettings}>
+                Configure in Settings
+              </button>
+            </div>
+            <div className="banner-body">
+              Set the local <code>client-hub-template</code> directory path in Settings before running preflight.
+            </div>
+          </div>
+        ) : null}
 
         <div className="form-actions">
           <span className="subtle" style={{ fontSize: '12px' }}>
-            {!target.templateDir.trim()
-              ? 'Enter a template directory path to enable preflight.'
-              : 'Path & profile settings sync locally across tabs (zero secrets stored).'}
+            Target path and profile are configured in Settings (zero secrets accepted).
           </span>
           <button className="btn" type="submit" disabled={!canSubmit}>
             {loading ? 'Running Preflight...' : 'Run Preflight'}
@@ -117,7 +118,9 @@ export function PreflightPanel({
       ) : null}
 
       {!result && !loading ? (
-        <div className="empty-state">No preflight run yet. Trigger a preflight check to inspect template &amp; schema readiness.</div>
+        <div className="empty-state">
+          No preflight run triggered in this session. Click <strong>Run Preflight</strong> to validate deployment readiness.
+        </div>
       ) : null}
 
       {result ? (
@@ -150,7 +153,10 @@ export function PreflightPanel({
           ) : (
             <>
               <div className="meta-strip">
-                <StatusPill status={result.envSummary.valid ? 'pass' : 'fail'} label={result.envSummary.valid ? 'env valid' : 'env invalid'} />
+                <StatusPill
+                  status={result.envSummary.valid ? 'pass' : 'fail'}
+                  label={result.envSummary.valid ? 'env valid' : 'env invalid'}
+                />
                 <span className="meta-chip">
                   Missing required <strong>{result.envSummary.missingRequired.length}</strong>
                 </span>
@@ -242,7 +248,9 @@ export function PreflightPanel({
                     <div className="tier-card" key={tier}>
                       <div className="tier-card-header">
                         <span className="tier-name">{tier}</span>
-                        <span className={`pill ${tier === 'unclassified' && keys.length > 0 ? 'pill-warn' : 'pill-neutral'}`}>
+                        <span
+                          className={`pill ${tier === 'unclassified' && keys.length > 0 ? 'pill-warn' : 'pill-neutral'}`}
+                        >
                           {keys.length}
                         </span>
                       </div>
@@ -266,7 +274,9 @@ export function PreflightPanel({
 
               <h3 className="section-heading">Detected CHANGE_ME_ Placeholders (Key, Line, Tier Only)</h3>
               {result.envSummary.placeholders.length === 0 ? (
-                <div className="empty-state">No active <code>CHANGE_ME_</code> placeholders detected.</div>
+                <div className="empty-state">
+                  No active <code>CHANGE_ME_</code> placeholders detected.
+                </div>
               ) : (
                 <div className="table-wrap">
                   <table className="ops-table">

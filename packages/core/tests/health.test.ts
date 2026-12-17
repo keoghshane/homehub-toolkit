@@ -4,6 +4,7 @@ import {
   DiagnosticsLock,
   DiagnosticsOverlapError,
   parseHealthcheckOutput,
+  parseHealthcheckReport,
   runDiagnostics,
 } from '../src/health.js';
 import { createSyntheticFixture, SYNTHETIC_SECRET_SENTINELS } from './helpers.js';
@@ -91,6 +92,8 @@ describe('health.ts and health-parser.ts', () => {
       assert.equal(result.status, 'fail');
       assert.equal(result.checks.length, 1);
       assert.equal(result.checks[0]?.errorCode, 'EXEC_TIMEOUT');
+      assert.equal(result.containers, null);
+      assert.equal(result.diskRoot, null);
       assert.equal(lock.isLocked(), false);
 
       const serialized = JSON.stringify(result);
@@ -163,14 +166,16 @@ describe('health.ts and health-parser.ts', () => {
       '[healthcheck] Dry-run mode: skipping HTTP ping.',
     ].join('\n');
 
-    const checks = parseHealthcheckOutput(raw, 0, 42);
-    assert.deepEqual(checks, [
+    const report = parseHealthcheckReport(raw, 0, 42);
+    assert.deepEqual(report.checks, [
       { check: 'disk.root', status: 'pass', durationMs: 0, errorCode: null },
       { check: 'smart', status: 'skip', durationMs: 0, errorCode: null },
       { check: 'containers', status: 'pass', durationMs: 0, errorCode: null },
     ]);
+    assert.deepEqual(report.containers, { running: 12, total: 12 });
+    assert.deepEqual(report.diskRoot, { usedPercent: 51 });
 
-    const serialized = JSON.stringify(checks);
+    const serialized = JSON.stringify(report);
     const forbiddenSubstrings = [
       'clienthub-test',
       '2026-12-17T00:59:28Z',
@@ -195,18 +200,20 @@ describe('health.ts and health-parser.ts', () => {
       'disk / (/dev/mapper/ubuntu--vg-ubuntu--lv): FAIL (92% >= 85%)',
       'disk /srv/hub (/dev/sdb1): FAIL (95% >= 85%)',
       'INFO: smart check skipped (detect_virt: kvm)',
-      'containers: OK (12/12 running/healthy)',
+      'containers: FAIL (10/12 running/healthy)',
     ].join('\n');
 
-    const checks = parseHealthcheckOutput(raw, 1, 55);
-    assert.deepEqual(checks, [
+    const report = parseHealthcheckReport(raw, 1, 55);
+    assert.deepEqual(report.checks, [
       { check: 'disk.root', status: 'fail', durationMs: 0, errorCode: 'CHECK_FAILED' },
       { check: 'disk.srv_hub', status: 'fail', durationMs: 0, errorCode: 'CHECK_FAILED' },
       { check: 'smart', status: 'skip', durationMs: 0, errorCode: null },
-      { check: 'containers', status: 'pass', durationMs: 0, errorCode: null },
+      { check: 'containers', status: 'fail', durationMs: 0, errorCode: 'CHECK_FAILED' },
     ]);
+    assert.deepEqual(report.containers, { running: 10, total: 12 });
+    assert.deepEqual(report.diskRoot, { usedPercent: 92 });
 
-    const serialized = JSON.stringify(checks);
+    const serialized = JSON.stringify(report);
     const forbiddenSubstrings = [
       'clienthub-test',
       '/dev/mapper/ubuntu--vg-ubuntu--lv',
@@ -215,10 +222,60 @@ describe('health.ts and health-parser.ts', () => {
       '95%',
       'detect_virt',
       'kvm',
-      '12/12',
+      '10/12',
     ];
     for (const token of forbiddenSubstrings) {
       assert.equal(serialized.includes(token), false, `Unexpected leaked token: ${token}`);
+    }
+  });
+
+  it('falls back to null for missing or unparseable numeric metrics without failing checks', () => {
+    const missingCounts = [
+      'disk / (/dev/vda1): OK (healthy)',
+      'containers: OK (all services healthy)',
+    ].join('\n');
+    const missingReport = parseHealthcheckReport(missingCounts, 0, 15);
+    assert.equal(missingReport.checks[0]?.status, 'pass');
+    assert.equal(missingReport.checks[1]?.status, 'pass');
+    assert.equal(missingReport.diskRoot, null);
+    assert.equal(missingReport.containers, null);
+
+    const outOfRange = [
+      'disk / (/dev/vda1): OK (150% < 85%)',
+      'containers: OK (15/12 running/healthy)',
+    ].join('\n');
+    const invalidReport = parseHealthcheckReport(outOfRange, 0, 15);
+    assert.equal(invalidReport.checks[0]?.status, 'pass');
+    assert.equal(invalidReport.checks[1]?.status, 'pass');
+    assert.equal(invalidReport.diskRoot, null);
+    assert.equal(invalidReport.containers, null);
+
+    const secondaryOnly = 'disk /srv/hub (/dev/sdb1): OK (44% < 85%)\n';
+    const secondaryReport = parseHealthcheckReport(secondaryOnly, 0, 10);
+    assert.equal(secondaryReport.checks[0]?.check, 'disk.srv_hub');
+    assert.equal(secondaryReport.diskRoot, null);
+  });
+
+  it('propagates containers and diskRoot metrics from runDiagnostics end-to-end', async () => {
+    const script = [
+      '#!/usr/bin/env bash',
+      'echo "disk / (/dev/vda1): OK (51% < 85%)"',
+      'echo "smart: SKIPPED (--skip-smart)"',
+      'echo "containers: OK (12/12 running/healthy)"',
+      'exit 0',
+    ].join('\n') + '\n';
+    const fixture = createSyntheticFixture({ tag: 'v1.1.1', healthcheckScript: script });
+    try {
+      const result = await runDiagnostics({
+        templateDir: fixture.templateDir,
+        profile: 'vm',
+        lock: new DiagnosticsLock(),
+      });
+      assert.equal(result.status, 'pass');
+      assert.deepEqual(result.containers, { running: 12, total: 12 });
+      assert.deepEqual(result.diskRoot, { usedPercent: 51 });
+    } finally {
+      fixture.cleanup();
     }
   });
 });
