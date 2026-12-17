@@ -6,18 +6,22 @@ This document defines the supported version pairings between `homehub-toolkit` a
 
 | `homehub-toolkit` | `client-hub-template` | Profiles Supported | Status | Notes |
 | --- | --- | --- | --- | --- |
-| `v0.1.0` | `v1.1.0` | `hardware`, `vm` | Supported (P1 Core) | Preflight, dry-run diagnostics, and L1/L2 backup archive inspection. |
+| `v0.1.2` | `v1.1.0` (`1c42839`) | `hardware`, `vm` | Supported (P1 Core) | Synced 41-key env schema (`1c42839`), real `v1.1.0` healthcheck parser, L1/L2 backup archive inspection. |
+| `v0.1.0` – `v0.1.1` | `v1.1.0` | `hardware`, `vm` | Superseded | Earlier P1 releases (`v0.1.1` added `v1.1.0` disk/`detect_virt` parser support). |
 
-## Contract Details (`v0.1.0` -> `v1.1.0`)
+## Contract Details (`v0.1.2` -> `v1.1.0` / `1c42839`)
 
-### 1. Environment Schema (4-Tier)
-- **Required**: `HUB_DOMAIN`, `TZ`, `IMMICH_DB_PASSWORD`, `PAPERLESS_DB_PASSWORD`, `PAPERLESS_SECRET_KEY`, `PAPERLESS_ADMIN_PASSWORD`, `MEALIE_DB_PASSWORD`.
-- **Optional**: `HUB_DATA_DIR` (defaults to `/srv/hub/data`), `TAILSCALE_AUTHKEY`, `BACKUP_RETENTION_DAYS`, `SMTP_ENABLED`, `OFFSITE_BACKUP_ENABLED`, `CLOUDFLARE_TUNNEL_ENABLED`, `NOTIFY_EMAIL`, `SENTRY_DSN`.
-- **Feature-Dependent**:
-  - `SMTP_ENABLED=true`: `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`
-  - `OFFSITE_BACKUP_ENABLED=true`: `RESTIC_REPOSITORY`, `RESTIC_PASSWORD`
-  - `CLOUDFLARE_TUNNEL_ENABLED=true`: `CLOUDFLARE_TUNNEL_TOKEN`
-- **Derived**:
+### 1. Environment Schema (4-Tier, 41 Audited Keys)
+Note: `MEALIE_DB_PASSWORD` does **not** exist in `client-hub-template` (Mealie uses `DB_ENGINE: sqlite`).
+
+- **Required (4)**: `HUB_DOMAIN` (required for live `tailscale-serve.sh` and derived URLs), `IMMICH_DB_PASSWORD`, `PAPERLESS_DB_PASSWORD`, `PAPERLESS_SECRET_KEY`.
+- **Optional (27)**:
+  - Compose-defaulted (`:-`): `HUB_PROJECT_NAME`, `TZ`, `HUB_DATA_DIR` (defaults to `/srv/hub/data`), `PUID`, `PGID`, `BIND_ADDRESS`, `IMMICH_PORT`, `PAPERLESS_PORT`, `ACTUAL_PORT`, `MEALIE_PORT`, `BACKREST_PORT`, `IMMICH_DB_USERNAME`, `IMMICH_DB_DATABASE_NAME`, `PAPERLESS_DB_NAME`, `PAPERLESS_DB_USER`, `PAPERLESS_OCR_LANGUAGE`, `PAPERLESS_ADMIN_USER`, `PAPERLESS_ADMIN_MAIL`, `PAPERLESS_ADMIN_PASSWORD`, `ACTUAL_UPLOAD_FILE_SYNC_SIZE_LIMIT_MB`, `ACTUAL_UPLOAD_SYNC_ENCRYPTED_FILE_SYNC_SIZE_LIMIT_MB`, `ACTUAL_UPLOAD_FILE_SIZE_LIMIT_MB`, `MEALIE_ALLOW_SIGNUP`, `BACKREST_HOSTNAME`, `BACKREST_LOCAL_REPOS_DIR`.
+  - Script-only general defaults: `HOUSEHOLD_NAME`, `DISK_USAGE_THRESHOLD`.
+- **Feature-Dependent (8)** (optional integration settings):
+  - Mealie AI / Gemini integration: `GEMINI_API_KEY`, `MEALIE_OPENAI_BASE_URL`, `MEALIE_OPENAI_MODEL`, `MEALIE_OPENAI_ENABLE_IMAGE_SERVICES`
+  - Optional script integrations: `HEALTHCHECK_URL`, `SMART_DEVICE`, `HUB_GIT_REMOTE`, `HUB_GIT_BRANCH`
+- **Derived (2)** (Compose `:?` required + derived from `HUB_DOMAIN`):
   - `PAPERLESS_URL`: must derive from `HUB_DOMAIN` on port `:8443` (`https://<HUB_DOMAIN>:8443`)
   - `MEALIE_BASE_URL`: must derive from `HUB_DOMAIN` on port `:9443` (`https://<HUB_DOMAIN>:9443`)
 

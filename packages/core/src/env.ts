@@ -24,73 +24,55 @@ export interface EnvVarSpec {
 }
 
 /**
- * 4-tier environment schema for client-hub-template v1.1.0.
+ * 4-tier environment schema for client-hub-template v1.1.0 (1c42839) — 41 audited keys.
  */
 export const DEFAULT_ENV_SCHEMA: readonly EnvVarSpec[] = [
-  // Tier 1: Required
+  // Tier 1: Required (Compose :? secrets + HUB_DOMAIN required for live tailscale-serve.sh & derived URLs)
   { key: 'HUB_DOMAIN', tier: 'required', secret: false },
-  { key: 'TZ', tier: 'required', secret: false },
   { key: 'IMMICH_DB_PASSWORD', tier: 'required', secret: true },
   { key: 'PAPERLESS_DB_PASSWORD', tier: 'required', secret: true },
   { key: 'PAPERLESS_SECRET_KEY', tier: 'required', secret: true },
-  { key: 'PAPERLESS_ADMIN_PASSWORD', tier: 'required', secret: true },
-  { key: 'MEALIE_DB_PASSWORD', tier: 'required', secret: true },
 
-  // Tier 2: Optional
+  // Tier 2: Optional (Compose :- defaulted + general script-only defaults)
+  { key: 'HUB_PROJECT_NAME', tier: 'optional', secret: false },
+  { key: 'TZ', tier: 'optional', secret: false },
   { key: 'HUB_DATA_DIR', tier: 'optional', secret: false, defaultValue: '/srv/hub/data' },
-  { key: 'TAILSCALE_AUTHKEY', tier: 'optional', secret: true },
-  { key: 'BACKUP_RETENTION_DAYS', tier: 'optional', secret: false },
-  { key: 'SMTP_ENABLED', tier: 'optional', secret: false },
-  { key: 'OFFSITE_BACKUP_ENABLED', tier: 'optional', secret: false },
-  { key: 'CLOUDFLARE_TUNNEL_ENABLED', tier: 'optional', secret: false },
-  { key: 'NOTIFY_EMAIL', tier: 'optional', secret: false },
-  { key: 'SENTRY_DSN', tier: 'optional', secret: true },
+  { key: 'PUID', tier: 'optional', secret: false },
+  { key: 'PGID', tier: 'optional', secret: false },
+  { key: 'BIND_ADDRESS', tier: 'optional', secret: false },
+  { key: 'IMMICH_PORT', tier: 'optional', secret: false },
+  { key: 'PAPERLESS_PORT', tier: 'optional', secret: false },
+  { key: 'ACTUAL_PORT', tier: 'optional', secret: false },
+  { key: 'MEALIE_PORT', tier: 'optional', secret: false },
+  { key: 'BACKREST_PORT', tier: 'optional', secret: false },
+  { key: 'IMMICH_DB_USERNAME', tier: 'optional', secret: false },
+  { key: 'IMMICH_DB_DATABASE_NAME', tier: 'optional', secret: false },
+  { key: 'PAPERLESS_DB_NAME', tier: 'optional', secret: false },
+  { key: 'PAPERLESS_DB_USER', tier: 'optional', secret: false },
+  { key: 'PAPERLESS_OCR_LANGUAGE', tier: 'optional', secret: false },
+  { key: 'PAPERLESS_ADMIN_USER', tier: 'optional', secret: false },
+  { key: 'PAPERLESS_ADMIN_MAIL', tier: 'optional', secret: false },
+  { key: 'PAPERLESS_ADMIN_PASSWORD', tier: 'optional', secret: true },
+  { key: 'ACTUAL_UPLOAD_FILE_SYNC_SIZE_LIMIT_MB', tier: 'optional', secret: false },
+  { key: 'ACTUAL_UPLOAD_SYNC_ENCRYPTED_FILE_SYNC_SIZE_LIMIT_MB', tier: 'optional', secret: false },
+  { key: 'ACTUAL_UPLOAD_FILE_SIZE_LIMIT_MB', tier: 'optional', secret: false },
+  { key: 'MEALIE_ALLOW_SIGNUP', tier: 'optional', secret: false },
+  { key: 'BACKREST_HOSTNAME', tier: 'optional', secret: false },
+  { key: 'BACKREST_LOCAL_REPOS_DIR', tier: 'optional', secret: false },
+  { key: 'HOUSEHOLD_NAME', tier: 'optional', secret: false },
+  { key: 'DISK_USAGE_THRESHOLD', tier: 'optional', secret: false },
 
-  // Tier 3: Feature-dependent
-  {
-    key: 'SMTP_HOST',
-    tier: 'feature-dependent',
-    secret: false,
-    feature: { toggleKey: 'SMTP_ENABLED', featureName: 'smtp' },
-  },
-  {
-    key: 'SMTP_PORT',
-    tier: 'feature-dependent',
-    secret: false,
-    feature: { toggleKey: 'SMTP_ENABLED', featureName: 'smtp' },
-  },
-  {
-    key: 'SMTP_USER',
-    tier: 'feature-dependent',
-    secret: false,
-    feature: { toggleKey: 'SMTP_ENABLED', featureName: 'smtp' },
-  },
-  {
-    key: 'SMTP_PASSWORD',
-    tier: 'feature-dependent',
-    secret: true,
-    feature: { toggleKey: 'SMTP_ENABLED', featureName: 'smtp' },
-  },
-  {
-    key: 'RESTIC_REPOSITORY',
-    tier: 'feature-dependent',
-    secret: false,
-    feature: { toggleKey: 'OFFSITE_BACKUP_ENABLED', featureName: 'offsite_backup' },
-  },
-  {
-    key: 'RESTIC_PASSWORD',
-    tier: 'feature-dependent',
-    secret: true,
-    feature: { toggleKey: 'OFFSITE_BACKUP_ENABLED', featureName: 'offsite_backup' },
-  },
-  {
-    key: 'CLOUDFLARE_TUNNEL_TOKEN',
-    tier: 'feature-dependent',
-    secret: true,
-    feature: { toggleKey: 'CLOUDFLARE_TUNNEL_ENABLED', featureName: 'cloudflare_tunnel' },
-  },
+  // Tier 3: Feature-dependent (optional integration settings)
+  { key: 'GEMINI_API_KEY', tier: 'feature-dependent', secret: true },
+  { key: 'MEALIE_OPENAI_BASE_URL', tier: 'feature-dependent', secret: false },
+  { key: 'MEALIE_OPENAI_MODEL', tier: 'feature-dependent', secret: false },
+  { key: 'MEALIE_OPENAI_ENABLE_IMAGE_SERVICES', tier: 'feature-dependent', secret: false },
+  { key: 'HEALTHCHECK_URL', tier: 'feature-dependent', secret: false },
+  { key: 'SMART_DEVICE', tier: 'feature-dependent', secret: false },
+  { key: 'HUB_GIT_REMOTE', tier: 'feature-dependent', secret: false },
+  { key: 'HUB_GIT_BRANCH', tier: 'feature-dependent', secret: false },
 
-  // Tier 4: Derived
+  // Tier 4: Derived (Compose :? required + derived from HUB_DOMAIN)
   {
     key: 'PAPERLESS_URL',
     tier: 'derived',

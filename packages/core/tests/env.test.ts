@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { classifyEnvKey, parseEnvContent, validateEnv } from '../src/env.js';
+import { classifyEnvKey, DEFAULT_ENV_SCHEMA, parseEnvContent, validateEnv, type EnvVarSpec } from '../src/env.js';
 import { buildValidSyntheticEnv, SYNTHETIC_SECRET_SENTINELS } from './helpers.js';
 
 describe('env.ts parser and 4-tier validator', () => {
@@ -28,7 +28,6 @@ describe('env.ts parser and 4-tier validator', () => {
       `PAPERLESS_DB_PASSWORD=${SYNTHETIC_SECRET_SENTINELS[1]}`,
       `PAPERLESS_SECRET_KEY=${SYNTHETIC_SECRET_SENTINELS[2]}`,
       `PAPERLESS_ADMIN_PASSWORD=${SYNTHETIC_SECRET_SENTINELS[3]}`,
-      `MEALIE_DB_PASSWORD=${SYNTHETIC_SECRET_SENTINELS[4]}`,
       'PAPERLESS_URL=https://hub.synthetic.example:8443',
       'MEALIE_BASE_URL=https://hub.synthetic.example:9443',
     ].join('\n');
@@ -94,53 +93,82 @@ describe('env.ts parser and 4-tier validator', () => {
 
     const report = validateEnv(parseEnvContent(content));
     assert.equal(report.valid, false);
-    assert.ok(report.missingRequired.includes('TZ'));
-    assert.ok(report.missingRequired.includes('IMMICH_DB_PASSWORD'));
-    assert.ok(report.missingRequired.includes('MEALIE_DB_PASSWORD'));
+    assert.deepEqual([...report.missingRequired].sort(), [
+      'IMMICH_DB_PASSWORD',
+      'PAPERLESS_DB_PASSWORD',
+      'PAPERLESS_SECRET_KEY',
+    ]);
+    assert.equal(report.missingRequired.includes('TZ'), false);
+    assert.equal(report.missingRequired.includes('PAPERLESS_ADMIN_PASSWORD'), false);
+    assert.equal(report.missingRequired.includes('MEALIE_DB_PASSWORD'), false);
   });
 
   it('handles optional integrations gracefully whether absent or present', () => {
     const withoutOptional = validateEnv(parseEnvContent(buildValidSyntheticEnv()));
     assert.equal(withoutOptional.valid, true);
-    assert.equal(classifyEnvKey('TAILSCALE_AUTHKEY'), 'optional');
+    assert.equal(classifyEnvKey('PAPERLESS_ADMIN_PASSWORD'), 'optional');
+    assert.equal(classifyEnvKey('HOUSEHOLD_NAME'), 'optional');
+    assert.equal(classifyEnvKey('DISK_USAGE_THRESHOLD'), 'optional');
+    assert.equal(classifyEnvKey('GEMINI_API_KEY'), 'feature-dependent');
+    assert.equal(classifyEnvKey('HEALTHCHECK_URL'), 'feature-dependent');
+    assert.equal(classifyEnvKey('MEALIE_DB_PASSWORD'), 'unclassified');
 
     const withOptional = validateEnv(
       parseEnvContent(
         buildValidSyntheticEnv({
-          TAILSCALE_AUTHKEY: 'tskey-auth-synthetic-000',
-          NOTIFY_EMAIL: 'ops@synthetic.example',
+          PAPERLESS_ADMIN_PASSWORD: SYNTHETIC_SECRET_SENTINELS[3],
+          HOUSEHOLD_NAME: 'Synthetic Family',
+          DISK_USAGE_THRESHOLD: '85',
+          GEMINI_API_KEY: SYNTHETIC_SECRET_SENTINELS[4],
+          HEALTHCHECK_URL: 'https://hc-ping.synthetic.example/uuid',
         }),
       ),
     );
     assert.equal(withOptional.valid, true);
-    assert.ok(withOptional.presentKeysByTier.optional.includes('TAILSCALE_AUTHKEY'));
-    assert.ok(withOptional.presentKeysByTier.optional.includes('NOTIFY_EMAIL'));
+    assert.ok(withOptional.presentKeysByTier.optional.includes('PAPERLESS_ADMIN_PASSWORD'));
+    assert.ok(withOptional.presentKeysByTier.optional.includes('HOUSEHOLD_NAME'));
+    assert.ok(withOptional.presentKeysByTier.optional.includes('DISK_USAGE_THRESHOLD'));
+    assert.ok(withOptional.presentKeysByTier['feature-dependent'].includes('GEMINI_API_KEY'));
+    assert.ok(withOptional.presentKeysByTier['feature-dependent'].includes('HEALTHCHECK_URL'));
   });
 
   it('enforces feature-dependent variables only when their toggle is enabled', () => {
+    const customSchema: readonly EnvVarSpec[] = [
+      ...DEFAULT_ENV_SCHEMA,
+      { key: 'CUSTOM_FEATURE_ENABLED', tier: 'optional', secret: false },
+      {
+        key: 'CUSTOM_FEATURE_TOKEN',
+        tier: 'feature-dependent',
+        secret: true,
+        feature: { toggleKey: 'CUSTOM_FEATURE_ENABLED', featureName: 'custom_feature' },
+      },
+    ];
+
     const disabled = validateEnv(
-      parseEnvContent(buildValidSyntheticEnv({ SMTP_ENABLED: 'false' })),
+      parseEnvContent(buildValidSyntheticEnv({ CUSTOM_FEATURE_ENABLED: 'false' })),
+      customSchema,
     );
     assert.equal(disabled.valid, true);
     assert.equal(disabled.missingFeatureDependent.length, 0);
 
     const enabledMissing = validateEnv(
-      parseEnvContent(buildValidSyntheticEnv({ SMTP_ENABLED: 'true', SMTP_HOST: 'smtp.synthetic.example' })),
+      parseEnvContent(buildValidSyntheticEnv({ CUSTOM_FEATURE_ENABLED: 'true' })),
+      customSchema,
     );
     assert.equal(enabledMissing.valid, false);
-    const missingKeys = enabledMissing.missingFeatureDependent.map((m) => m.key).sort();
-    assert.deepEqual(missingKeys, ['SMTP_PASSWORD', 'SMTP_PORT', 'SMTP_USER']);
+    assert.deepEqual(
+      enabledMissing.missingFeatureDependent.map((m) => m.key),
+      ['CUSTOM_FEATURE_TOKEN'],
+    );
 
     const enabledComplete = validateEnv(
       parseEnvContent(
         buildValidSyntheticEnv({
-          SMTP_ENABLED: 'true',
-          SMTP_HOST: 'smtp.synthetic.example',
-          SMTP_PORT: '587',
-          SMTP_USER: 'mailer',
-          SMTP_PASSWORD: 'synthetic-smtp-password',
+          CUSTOM_FEATURE_ENABLED: 'true',
+          CUSTOM_FEATURE_TOKEN: 'synthetic-feature-token',
         }),
       ),
+      customSchema,
     );
     assert.equal(enabledComplete.valid, true);
     assert.equal(enabledComplete.missingFeatureDependent.length, 0);
@@ -181,5 +209,80 @@ describe('env.ts parser and 4-tier validator', () => {
       wrongDomain.derivedErrors.find((e) => e.key === 'MEALIE_BASE_URL')?.errorCode,
       'DERIVED_PROTOCOL_MISMATCH',
     );
+  });
+
+  it('classifies all 41 audited client-hub-template 1c42839 keys with zero unclassified and passes minimal required set', () => {
+    assert.equal(DEFAULT_ENV_SCHEMA.length, 41);
+    const schemaKeys = new Set(DEFAULT_ENV_SCHEMA.map((s) => s.key));
+    assert.equal(schemaKeys.size, 41);
+
+    const all41Env = [
+      'HUB_DOMAIN=hub.synthetic.example',
+      `IMMICH_DB_PASSWORD=${SYNTHETIC_SECRET_SENTINELS[0]}`,
+      `PAPERLESS_DB_PASSWORD=${SYNTHETIC_SECRET_SENTINELS[1]}`,
+      `PAPERLESS_SECRET_KEY=${SYNTHETIC_SECRET_SENTINELS[2]}`,
+      'PAPERLESS_URL=https://hub.synthetic.example:8443',
+      'MEALIE_BASE_URL=https://hub.synthetic.example:9443',
+      'HUB_PROJECT_NAME=homehub',
+      'TZ=UTC',
+      'HUB_DATA_DIR=/srv/hub/data',
+      'PUID=1000',
+      'PGID=1000',
+      'BIND_ADDRESS=127.0.0.1',
+      'IMMICH_PORT=2283',
+      'PAPERLESS_PORT=8000',
+      'ACTUAL_PORT=5006',
+      'MEALIE_PORT=9925',
+      'BACKREST_PORT=9898',
+      'IMMICH_DB_USERNAME=postgres',
+      'IMMICH_DB_DATABASE_NAME=immich',
+      'PAPERLESS_DB_NAME=paperless',
+      'PAPERLESS_DB_USER=paperless',
+      'PAPERLESS_OCR_LANGUAGE=eng',
+      'PAPERLESS_ADMIN_USER=admin',
+      'PAPERLESS_ADMIN_MAIL=admin@synthetic.example',
+      `PAPERLESS_ADMIN_PASSWORD=${SYNTHETIC_SECRET_SENTINELS[3]}`,
+      'ACTUAL_UPLOAD_FILE_SYNC_SIZE_LIMIT_MB=20',
+      'ACTUAL_UPLOAD_SYNC_ENCRYPTED_FILE_SYNC_SIZE_LIMIT_MB=50',
+      'ACTUAL_UPLOAD_FILE_SIZE_LIMIT_MB=20',
+      'MEALIE_ALLOW_SIGNUP=false',
+      'BACKREST_HOSTNAME=clienthub-test',
+      'BACKREST_LOCAL_REPOS_DIR=/srv/hub/backups',
+      'HOUSEHOLD_NAME=SyntheticHub',
+      'DISK_USAGE_THRESHOLD=85',
+      `GEMINI_API_KEY=${SYNTHETIC_SECRET_SENTINELS[4]}`,
+      'MEALIE_OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta/openai/',
+      'MEALIE_OPENAI_MODEL=gemini-2.5-flash',
+      'MEALIE_OPENAI_ENABLE_IMAGE_SERVICES=false',
+      'HEALTHCHECK_URL=https://hc-ping.synthetic.example/check',
+      'SMART_DEVICE=/dev/nvme0n1',
+      'HUB_GIT_REMOTE=origin',
+      'HUB_GIT_BRANCH=main',
+    ].join('\n');
+
+    const fullReport = validateEnv(parseEnvContent(all41Env));
+    assert.equal(fullReport.valid, true);
+    assert.deepEqual(fullReport.presentKeysByTier.unclassified, []);
+    const totalClassified =
+      fullReport.presentKeysByTier.required.length +
+      fullReport.presentKeysByTier.optional.length +
+      fullReport.presentKeysByTier['feature-dependent'].length +
+      fullReport.presentKeysByTier.derived.length;
+    assert.equal(totalClassified, 41);
+
+    // Minimal required-only set (no TZ, PAPERLESS_ADMIN_PASSWORD, or MEALIE_DB_PASSWORD)
+    const minimalEnv = [
+      'HUB_DOMAIN=hub.synthetic.example',
+      `IMMICH_DB_PASSWORD=${SYNTHETIC_SECRET_SENTINELS[0]}`,
+      `PAPERLESS_DB_PASSWORD=${SYNTHETIC_SECRET_SENTINELS[1]}`,
+      `PAPERLESS_SECRET_KEY=${SYNTHETIC_SECRET_SENTINELS[2]}`,
+      'PAPERLESS_URL=https://hub.synthetic.example:8443',
+      'MEALIE_BASE_URL=https://hub.synthetic.example:9443',
+    ].join('\n');
+
+    const minimalReport = validateEnv(parseEnvContent(minimalEnv));
+    assert.equal(minimalReport.valid, true);
+    assert.deepEqual(minimalReport.missingRequired, []);
+    assert.deepEqual(minimalReport.derivedErrors, []);
   });
 });
