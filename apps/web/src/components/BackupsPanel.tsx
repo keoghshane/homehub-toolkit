@@ -6,16 +6,19 @@ import { StatusPill } from './StatusPill';
 
 export function BackupsPanel({
   settings,
+  result,
+  onResult,
   onOpenSettings,
   onRunCompleted,
 }: {
   settings: OperatorSettings;
+  result: BackupInspectResponse | null;
+  onResult: (next: BackupInspectResponse | null) => void;
   onOpenSettings: () => void;
   onRunCompleted: () => void;
 }) {
   const [loading, setLoading] = useState(false);
   const [errorInfo, setErrorInfo] = useState<ReturnType<typeof describeApiError> | null>(null);
-  const [result, setResult] = useState<BackupInspectResponse | null>(null);
 
   const parsedMaxAge = settings.maxAgeHours.trim() === '' ? undefined : Number(settings.maxAgeHours);
   const maxAgeInvalid = parsedMaxAge !== undefined && (!Number.isFinite(parsedMaxAge) || parsedMaxAge <= 0);
@@ -35,7 +38,7 @@ export function BackupsPanel({
         dataDir: settings.dataDir,
         ...(parsedMaxAge !== undefined ? { maxAgeHours: parsedMaxAge } : {}),
       });
-      setResult(response);
+      onResult(response);
       onRunCompleted();
     } catch (err) {
       setErrorInfo(describeApiError(err));

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { describeApiError, fetchRunById } from '../api/client';
-import type { RunDetail, RunSummary } from '../api/types';
+import type { OperatorSettings, RunDetail, RunSummary } from '../api/types';
 import { formatCompactLocalTime } from '../utils/format';
 import { ChecksTable } from './ChecksTable';
 import {
@@ -10,9 +10,12 @@ import {
   CloudUploadIcon,
   DatabaseIcon,
   GlobeIcon,
+  HardDriveIcon,
   ImageIcon,
   LayoutGridIcon,
   MonitorIcon,
+  PlayIcon,
+  RefreshCwIcon,
   RotateCcwIcon,
   ShieldCheckIcon,
   SlidersHorizontalIcon,
@@ -20,6 +23,31 @@ import {
 import { StatusPill, type PillVariant } from './StatusPill';
 
 export type NavSection = 'overview' | 'deployment' | 'backups' | 'diagnostics' | 'runs' | 'settings';
+
+export interface BatchStepError {
+  step: string;
+  errorCode: string;
+  detail: string;
+}
+
+const MS_PER_HOUR = 3_600_000;
+const DEFAULT_DIAG_PREFLIGHT_STALE_HOURS = 24;
+const DEFAULT_BACKUP_STALE_HOURS = 36;
+
+function parseRunTimestampMs(run: RunSummary): number | null {
+  const raw = run.finishedAt || run.startedAt;
+  const ts = Date.parse(raw);
+  return Number.isNaN(ts) ? null : ts;
+}
+
+function getBackupStaleThresholdHours(maxAgeHoursRaw: string): number {
+  const trimmed = maxAgeHoursRaw.trim();
+  if (!trimmed) {
+    return DEFAULT_BACKUP_STALE_HOURS;
+  }
+  const num = Number(trimmed);
+  return Number.isFinite(num) && num > 0 ? num : DEFAULT_BACKUP_STALE_HOURS;
+}
 
 function getRecentCheckMeta(run: RunSummary): {
   title: string;
@@ -29,7 +57,7 @@ function getRecentCheckMeta(run: RunSummary): {
     case 'diagnostics': {
       const parts: string[] = [];
       if (run.containers != null) {
-        parts.push(`${run.containers.running}/${run.containers.total} apps`);
+        parts.push(`${run.containers.running}/${run.containers.total} services`);
       }
       if (run.diskRoot != null) {
         parts.push(`${run.diskRoot.usedPercent}% root disk`);
@@ -41,8 +69,8 @@ function getRecentCheckMeta(run: RunSummary): {
     }
     case 'backup_inspect':
       return {
-        title: 'Backup L1/L2',
-        subtitle: 'Local database dump archive integrity check',
+        title: 'Database backup integrity',
+        subtitle: 'Archive freshness and gzip integrity',
       };
     case 'preflight':
       return {
@@ -71,7 +99,7 @@ function computeBackupKpi(detail: RunDetail | null): {
     return { value: '—', tone: 'muted' };
   }
   const targets: Array<'immich' | 'paperless'> = ['immich', 'paperless'];
-  let okCount = 0;
+  let passedCount = 0;
   for (const t of targets) {
     const targetChecks = detail.checks.filter((c) => c.check.startsWith(`backup.${t}.`));
     const hasIntegrityPass = targetChecks.some(
@@ -79,12 +107,12 @@ function computeBackupKpi(detail: RunDetail | null): {
     );
     const anyFailed = targetChecks.some((c) => c.status === 'fail');
     if (hasIntegrityPass && !anyFailed) {
-      okCount += 1;
+      passedCount += 1;
     }
   }
   return {
-    value: `${okCount}/${targets.length} archives OK`,
-    tone: okCount === targets.length && detail.status === 'pass' ? 'pass' : 'fail',
+    value: `${passedCount}/${targets.length} passed`,
+    tone: passedCount === targets.length && detail.status === 'pass' ? 'pass' : 'fail',
   };
 }
 
@@ -171,16 +199,32 @@ function resolveRecentResultPill(
 }
 
 export function OverviewPanel({
+  settings,
+  serverOnline,
+  serverDiagnosticsRunning,
   runs,
   runsLoading,
   latestPreflight,
   latestBackup,
+  batchRunning,
+  batchProgress,
+  batchErrors,
+  onClearBatchErrors,
+  onRunAllChecks,
   onNavigate,
 }: {
+  settings: OperatorSettings;
+  serverOnline: boolean;
+  serverDiagnosticsRunning: boolean;
   runs: RunSummary[];
   runsLoading: boolean;
   latestPreflight: RunDetail | null;
   latestBackup: RunDetail | null;
+  batchRunning: boolean;
+  batchProgress: string | null;
+  batchErrors: BatchStepError[];
+  onClearBatchErrors: () => void;
+  onRunAllChecks: () => void;
   onNavigate: (section: NavSection) => void;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -188,15 +232,16 @@ export function OverviewPanel({
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<ReturnType<typeof describeApiError> | null>(null);
 
+  const latestPreflightSummary = runs.find((r) => r.kind === 'preflight') ?? null;
   const latestDiag = runs.find((r) => r.kind === 'diagnostics') ?? null;
   const latestBackupSummary = runs.find((r) => r.kind === 'backup_inspect') ?? null;
 
-  // Applications KPI
-  const appsKpiValue =
+  // Services KPI
+  const servicesKpiValue =
     latestDiag?.containers != null
       ? `${latestDiag.containers.running}/${latestDiag.containers.total} running`
       : '—';
-  const appsKpiTone: 'muted' | 'pass' | 'warn' | 'fail' =
+  const servicesKpiTone: 'muted' | 'pass' | 'warn' | 'fail' =
     latestDiag?.containers == null
       ? 'muted'
       : latestDiag.containers.running === latestDiag.containers.total && latestDiag.containers.total > 0
@@ -205,7 +250,7 @@ export function OverviewPanel({
           ? 'fail'
           : 'warn';
 
-  // Storage KPI
+  // System storage KPI
   const storageKpiValue =
     latestDiag?.diskRoot != null ? `${latestDiag.diskRoot.usedPercent}% used` : '—';
   const storageKpiTone: 'muted' | 'pass' | 'warn' | 'fail' =
@@ -217,9 +262,83 @@ export function OverviewPanel({
           ? 'warn'
           : 'pass';
 
-  // Backups & Preflight KPIs
+  // Backup integrity & Deployment KPIs
   const backupKpi = computeBackupKpi(latestBackup);
   const preflightKpi = computePreflightKpi(latestPreflight);
+
+  // Derived Readiness pill
+  const anyLatestFailedOrWarn =
+    preflightKpi.placeholderCount > 0 ||
+    [latestPreflightSummary, latestDiag, latestBackupSummary].some(
+      (r) => r !== null && (r.status === 'fail' || r.status === 'warn'),
+    );
+
+  const missingRunnableChecks: string[] = [];
+  if (!latestPreflightSummary) missingRunnableChecks.push('Deployment');
+  if (!latestDiag) missingRunnableChecks.push('Diagnostics');
+  if (!latestBackupSummary) missingRunnableChecks.push('Backup integrity');
+
+  const overallReadiness: { status: PillVariant; label: string; title: string } = anyLatestFailedOrWarn
+    ? {
+        status: 'warn',
+        label: 'Needs attention',
+        title: 'Placeholders require review or one or more latest checks failed or warned.',
+      }
+    : missingRunnableChecks.length > 0
+      ? {
+          status: 'neutral',
+          label: 'Incomplete',
+          title: `Missing checks: ${missingRunnableChecks.join(', ')}. Offsite backup and recovery drill are not configured yet.`,
+        }
+      : {
+          status: 'pass',
+          label: 'Ready',
+          title: 'All runnable checks passed with zero placeholders. Offsite backup and recovery drill are not configured.',
+        };
+
+  // Last checked timestamp & Stale indicator
+  const nowMs = Date.now();
+  let newestRunMs: number | null = null;
+  let newestRunIso: string | null = null;
+  for (const run of runs) {
+    const raw = run.finishedAt || run.startedAt;
+    const ms = Date.parse(raw);
+    if (!Number.isNaN(ms) && (newestRunMs === null || ms > newestRunMs)) {
+      newestRunMs = ms;
+      newestRunIso = raw;
+    }
+  }
+
+  const backupThresholdHours = getBackupStaleThresholdHours(settings.maxAgeHours);
+  const staleReasons: string[] = [];
+  if (latestDiag) {
+    const ts = parseRunTimestampMs(latestDiag);
+    if (ts !== null && nowMs - ts > DEFAULT_DIAG_PREFLIGHT_STALE_HOURS * MS_PER_HOUR) {
+      staleReasons.push('Diagnostics (> 24h old)');
+    }
+  }
+  if (latestPreflightSummary) {
+    const ts = parseRunTimestampMs(latestPreflightSummary);
+    if (ts !== null && nowMs - ts > DEFAULT_DIAG_PREFLIGHT_STALE_HOURS * MS_PER_HOUR) {
+      staleReasons.push('Deployment preflight (> 24h old)');
+    }
+  }
+  if (latestBackupSummary) {
+    const ts = parseRunTimestampMs(latestBackupSummary);
+    if (ts !== null && nowMs - ts > backupThresholdHours * MS_PER_HOUR) {
+      staleReasons.push(`Backup integrity (> ${backupThresholdHours}h old)`);
+    }
+  }
+
+  const hasTemplate = settings.templateDir.trim().length > 0;
+  const runAllDisabled = !hasTemplate || !serverOnline || batchRunning || serverDiagnosticsRunning;
+  const runAllTooltip = !hasTemplate
+    ? 'Configure Template Path in Settings before running checks'
+    : !serverOnline
+      ? 'Local toolkit API is offline on 127.0.0.1:4310'
+      : serverDiagnosticsRunning && !batchRunning
+        ? 'Diagnostics lock is active'
+        : 'Run Deployment, Diagnostics, and Backup integrity checks sequentially';
 
   // Deployment readiness rows
   const domainRow = deriveReadinessRow(latestPreflight, (name) => name.startsWith('env.derived.'));
@@ -269,7 +388,7 @@ export function OverviewPanel({
         ? {
             status: 'pass',
             label: 'Pass',
-            desc: 'Virtual machine compose overlay verified.',
+            desc: 'Virtual machine compose overlay checked.',
           }
         : {
             status: 'fail',
@@ -282,11 +401,11 @@ export function OverviewPanel({
           desc: 'Standard hardware profile active.',
         };
 
-  // Data protection rows
-  const localDumpsRow: { status: PillVariant; label: string } = !latestBackupSummary
-    ? { status: 'neutral', label: 'Not run' }
+  // Data protection rows (plain-English on Overview; zero L1/L2 jargon)
+  const dbBackupRow: { status: PillVariant; label: string } = !latestBackupSummary
+    ? { status: 'neutral', label: 'Not checked' }
     : latestBackupSummary.status === 'pass'
-      ? { status: 'pass', label: 'Archives OK' }
+      ? { status: 'pass', label: 'Passed' }
       : { status: 'warn', label: 'Needs attention' };
 
   const recentRuns = runs.slice(0, 4);
@@ -308,6 +427,80 @@ export function OverviewPanel({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+      {/* Actionable Overview Bar */}
+      <section className="overview-action-bar" aria-label="Overview Status and Actions">
+        <div className="action-bar-left">
+          <div className="action-bar-group">
+            <span className="action-bar-label">Readiness</span>
+            <StatusPill
+              status={overallReadiness.status}
+              label={overallReadiness.label}
+              title={overallReadiness.title}
+            />
+          </div>
+
+          <span className="action-bar-divider" aria-hidden="true" />
+
+          <div className="action-bar-group">
+            <span className="action-bar-time">
+              Last checked:{' '}
+              <strong className="tabular-nums" title={newestRunIso ?? undefined}>
+                {newestRunIso ? formatCompactLocalTime(newestRunIso) : 'Never'}
+              </strong>
+            </span>
+            {staleReasons.length > 0 ? (
+              <StatusPill
+                status="warn"
+                label="Stale"
+                title={`Stale checks: ${staleReasons.join(', ')}`}
+              />
+            ) : null}
+          </div>
+        </div>
+
+        <div className="action-bar-right">
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={onRunAllChecks}
+            disabled={runAllDisabled}
+            title={runAllTooltip}
+          >
+            {batchRunning ? (
+              <>
+                <RefreshCwIcon size={14} className="spin" />
+                <span>{batchProgress ?? 'Running checks…'}</span>
+              </>
+            ) : (
+              <>
+                <PlayIcon size={14} />
+                <span>Run all checks</span>
+              </>
+            )}
+          </button>
+        </div>
+      </section>
+
+      {batchErrors.length > 0 ? (
+        <div className="banner banner-warn" role="alert">
+          <div className="banner-header">
+            <span className="banner-title">
+              Some checks failed to complete during Run all checks
+            </span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onClearBatchErrors}>
+              Dismiss
+            </button>
+          </div>
+          <div className="banner-body">
+            {batchErrors.map((err) => (
+              <div key={err.step}>
+                <strong>{err.step}</strong> ({err.errorCode}): {err.detail}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
       {/* Top KPI Row */}
       <section className="kpi-grid" aria-label="System KPIs">
         <button
@@ -317,15 +510,15 @@ export function OverviewPanel({
           title={
             latestDiag
               ? 'Open Diagnostics'
-              : 'Run Diagnostics to inspect running applications'
+              : 'Run Diagnostics to inspect running services'
           }
         >
           <span className="kpi-icon">
             <LayoutGridIcon size={22} />
           </span>
           <span className="kpi-body">
-            <span className="kpi-label">Applications</span>
-            <span className={`kpi-value kpi-value-${appsKpiTone}`}>{appsKpiValue}</span>
+            <span className="kpi-label">Services</span>
+            <span className={`kpi-value kpi-value-${servicesKpiTone}`}>{servicesKpiValue}</span>
           </span>
         </button>
 
@@ -343,7 +536,7 @@ export function OverviewPanel({
             <DatabaseIcon size={22} />
           </span>
           <span className="kpi-body">
-            <span className="kpi-label">Storage</span>
+            <span className="kpi-label">System storage</span>
             <span className={`kpi-value kpi-value-${storageKpiTone}`}>{storageKpiValue}</span>
           </span>
         </button>
@@ -352,7 +545,7 @@ export function OverviewPanel({
           type="button"
           className="kpi-card"
           onClick={() => onNavigate('backups')}
-          title="L1/L2 archive checks only (not a restore test). Click to open Backups & Recovery."
+          title="SQL database dump archive checks only (not a restore test). Click to open Backups & Recovery."
         >
           <span
             className={`kpi-icon ${
@@ -362,9 +555,9 @@ export function OverviewPanel({
             <ShieldCheckIcon size={22} />
           </span>
           <span className="kpi-body">
-            <span className="kpi-label">Backups</span>
+            <span className="kpi-label">Backup integrity</span>
             <span className={`kpi-value kpi-value-${backupKpi.tone}`}>{backupKpi.value}</span>
-            <span className="kpi-micro">L1/L2 archive only</span>
+            <span className="kpi-micro">SQL dumps only</span>
           </span>
         </button>
 
@@ -374,7 +567,7 @@ export function OverviewPanel({
           onClick={() => onNavigate('deployment')}
           title={
             latestPreflight
-              ? 'Open Deployment preflight'
+              ? 'Open Deployment to inspect preflight checks and warnings'
               : 'Run Deployment preflight to review setup readiness'
           }
         >
@@ -392,7 +585,7 @@ export function OverviewPanel({
             <ClipboardCheckIcon size={22} />
           </span>
           <span className="kpi-body">
-            <span className="kpi-label">Preflight</span>
+            <span className="kpi-label">Deployment</span>
             <span className={`kpi-value kpi-value-${preflightKpi.tone}`}>{preflightKpi.value}</span>
           </span>
         </button>
@@ -492,13 +685,28 @@ export function OverviewPanel({
                   <DatabaseIcon size={18} />
                 </span>
                 <div>
-                  <div className="status-row-title">Local database dumps</div>
+                  <div className="status-row-title">Database backup integrity</div>
                   <div className="status-row-desc">
-                    L1/L2 archive integrity only (not a restore test).
+                    Archive freshness and gzip integrity (not a restore test).
                   </div>
                 </div>
               </div>
-              <StatusPill status={localDumpsRow.status} label={localDumpsRow.label} />
+              <StatusPill status={dbBackupRow.status} label={dbBackupRow.label} />
+            </div>
+
+            <div className="status-row">
+              <div className="status-row-main">
+                <span className="status-row-icon">
+                  <HardDriveIcon size={18} />
+                </span>
+                <div>
+                  <div className="status-row-title">Local data backup</div>
+                  <div className="status-row-desc">
+                    Application files and media backup coverage.
+                  </div>
+                </div>
+              </div>
+              <StatusPill status="neutral" label="Not checked" />
             </div>
 
             <div className="status-row">
@@ -507,7 +715,7 @@ export function OverviewPanel({
                   <CloudUploadIcon size={18} />
                 </span>
                 <div>
-                  <div className="status-row-title">Offsite backup</div>
+                  <div className="status-row-title">Encrypted offsite backup</div>
                   <div className="status-row-desc">
                     A secondary copy stored off this server.
                   </div>
@@ -528,7 +736,7 @@ export function OverviewPanel({
                   </div>
                 </div>
               </div>
-              <StatusPill status="neutral" label="Not run" />
+              <StatusPill status="neutral" label="Not performed" />
             </div>
           </div>
         </article>
@@ -553,7 +761,7 @@ export function OverviewPanel({
             <div className="empty-state">Loading recent checks...</div>
           ) : recentRuns.length === 0 ? (
             <div className="empty-state">
-              No runs recorded yet. Open Deployment, Diagnostics, or Backups &amp; Recovery to run a check.
+              No runs recorded yet. Click <strong>Run all checks</strong> or open Deployment, Diagnostics, or Backups &amp; Recovery.
             </div>
           ) : (
             <div className="table-wrap">
@@ -618,7 +826,7 @@ export function OverviewPanel({
                 <div>
                   <div className="status-row-title">Photo migration</div>
                   <div className="status-row-desc">
-                    Move and organize your photo library on the server.
+                    Privately import existing photo libraries, preserve originals and verify transfers.
                   </div>
                 </div>
               </div>
@@ -633,7 +841,7 @@ export function OverviewPanel({
                 <div>
                   <div className="status-row-title">Budget assistant</div>
                   <div className="status-row-desc">
-                    A simple, private tool to track household spending.
+                    Initialize the standard budget model, import transactions and guide account reconciliation.
                   </div>
                 </div>
               </div>
@@ -706,7 +914,7 @@ export function OverviewPanel({
                 </span>
                 {selectedDetail.containers ? (
                   <span className="meta-chip">
-                    Applications{' '}
+                    Services{' '}
                     <strong className="mono tabular-nums">
                       {selectedDetail.containers.running}/{selectedDetail.containers.total}
                     </strong>

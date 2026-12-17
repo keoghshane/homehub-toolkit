@@ -6,18 +6,21 @@ import { StatusPill } from './StatusPill';
 
 export function DiagnosticsPanel({
   settings,
+  result,
+  onResult,
   serverDiagnosticsRunning,
   onOpenSettings,
   onRunCompleted,
 }: {
   settings: OperatorSettings;
+  result: DiagnosticsResponse | null;
+  onResult: (next: DiagnosticsResponse | null) => void;
   serverDiagnosticsRunning: boolean;
   onOpenSettings: () => void;
   onRunCompleted: () => void;
 }) {
   const [loading, setLoading] = useState(false);
   const [errorInfo, setErrorInfo] = useState<ReturnType<typeof describeApiError> | null>(null);
-  const [result, setResult] = useState<DiagnosticsResponse | null>(null);
 
   const parsedTimeout = settings.timeoutMs.trim() === '' ? undefined : Number(settings.timeoutMs);
   const timeoutInvalid =
@@ -39,7 +42,7 @@ export function DiagnosticsPanel({
         profile: settings.profile,
         ...(parsedTimeout !== undefined ? { timeoutMs: Math.round(parsedTimeout) } : {}),
       });
-      setResult(response);
+      onResult(response);
       onRunCompleted();
     } catch (err) {
       setErrorInfo(describeApiError(err));

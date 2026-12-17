@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { describeApiError, runPreflight } from '../api/client';
-import type { EnvTierBucket, OperatorSettings, PreflightResponse } from '../api/types';
+import type { EnvTierBucket, OperatorSettings, PreflightResponse, RunDetail } from '../api/types';
+import { formatCompactLocalTime } from '../utils/format';
 import { ChecksTable } from './ChecksTable';
 import { StatusPill } from './StatusPill';
 
@@ -14,16 +15,21 @@ const TIER_ORDER: readonly EnvTierBucket[] = [
 
 export function PreflightPanel({
   settings,
+  result,
+  onResult,
+  latestSavedRun,
   onOpenSettings,
   onRunCompleted,
 }: {
   settings: OperatorSettings;
+  result: PreflightResponse | null;
+  onResult: (next: PreflightResponse | null) => void;
+  latestSavedRun: RunDetail | null;
   onOpenSettings: () => void;
   onRunCompleted: () => void;
 }) {
   const [loading, setLoading] = useState(false);
   const [errorInfo, setErrorInfo] = useState<ReturnType<typeof describeApiError> | null>(null);
-  const [result, setResult] = useState<PreflightResponse | null>(null);
 
   const hasTemplate = settings.templateDir.trim().length > 0;
   const canSubmit = hasTemplate && !loading;
@@ -41,7 +47,7 @@ export function PreflightPanel({
         dataDir: settings.dataDir,
         profile: settings.profile,
       });
-      setResult(response);
+      onResult(response);
       onRunCompleted();
     } catch (err) {
       setErrorInfo(describeApiError(err));
@@ -49,6 +55,12 @@ export function PreflightPanel({
       setLoading(false);
     }
   }
+
+  const savedPlaceholderKeys = latestSavedRun
+    ? latestSavedRun.checks
+        .filter((c) => c.check.startsWith('env.placeholder.'))
+        .map((c) => c.check.slice('env.placeholder.'.length))
+    : [];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -120,7 +132,62 @@ export function PreflightPanel({
         </div>
       ) : null}
 
-      {!result && !loading ? (
+      {!result && !loading && latestSavedRun ? (
+        <section className="card" aria-label="Latest Saved Preflight Checks">
+          <div className="card-header">
+            <div className="card-title-row">
+              <h3 className="card-title">Latest saved preflight summary</h3>
+              <span className="time-cell" title={latestSavedRun.startedAt}>
+                {formatCompactLocalTime(latestSavedRun.startedAt)}
+              </span>
+            </div>
+            <div className="card-subtitle">
+              Loaded from SQLite run <code className="mono">{latestSavedRun.id}</code>. Click{' '}
+              <strong>Run Preflight</strong> for a live 4-tier environment schema breakdown with line numbers.
+            </div>
+          </div>
+
+          {savedPlaceholderKeys.length > 0 ? (
+            <div className="banner banner-warn">
+              <div className="banner-header">
+                <span className="banner-title">
+                  {savedPlaceholderKeys.length} active CHANGE_ME_ placeholder{' '}
+                  {savedPlaceholderKeys.length === 1 ? 'key requires' : 'keys require'} review
+                </span>
+                <StatusPill status="warn" label="Needs review" />
+              </div>
+              <div className="banner-body">
+                <div className="key-chip-list" style={{ marginTop: '4px' }}>
+                  {savedPlaceholderKeys.map((key) => (
+                    <span className="key-chip" key={key}>
+                      {key}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          <div className="meta-strip">
+            <StatusPill status={latestSavedRun.status} />
+            <span className="meta-chip">
+              Profile <strong className="mono">{latestSavedRun.profile}</strong>
+            </span>
+            <span className="meta-chip">
+              Template <strong className="mono">{latestSavedRun.templateVersion}</strong>{' '}
+              <span className="mono subtle">({latestSavedRun.templateCommit.slice(0, 7)})</span>
+            </span>
+            <span className="meta-chip">
+              Duration <strong className="mono tabular-nums">{latestSavedRun.durationMs} ms</strong>
+            </span>
+          </div>
+
+          <h4 className="section-heading">Saved preflight checks</h4>
+          <ChecksTable checks={latestSavedRun.checks} />
+        </section>
+      ) : null}
+
+      {!result && !loading && !latestSavedRun ? (
         <div className="empty-state">
           No preflight run triggered in this session. Click <strong>Run Preflight</strong> to validate deployment readiness.
         </div>

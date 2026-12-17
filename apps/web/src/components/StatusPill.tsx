@@ -16,10 +16,12 @@ export function StatusPill({
   status,
   label,
   icon = 'auto',
+  title,
 }: {
   status: PillVariant;
   label?: string;
   icon?: 'auto' | 'dot' | 'none';
+  title?: string;
 }) {
   const displayLabel = label ?? DEFAULT_LABELS[status];
 
@@ -46,7 +48,7 @@ export function StatusPill({
   }
 
   return (
-    <span className={`pill pill-${status}`}>
+    <span className={`pill pill-${status}`} title={title}>
       {iconNode}
       <span>{displayLabel}</span>
     </span>

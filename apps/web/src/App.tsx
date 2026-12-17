@@ -1,6 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
-import { describeApiError, fetchHealth, fetchRunById, fetchRuns } from './api/client';
-import type { HealthResponse, OperatorSettings, RunDetail, RunSummary } from './api/types';
+import {
+  describeApiError,
+  fetchHealth,
+  fetchRunById,
+  fetchRuns,
+  runBackupInspect,
+  runDiagnostics,
+  runPreflight,
+} from './api/client';
+import type {
+  BackupInspectResponse,
+  DiagnosticsResponse,
+  HealthResponse,
+  OperatorSettings,
+  PreflightResponse,
+  RunDetail,
+  RunSummary,
+} from './api/types';
 import { BackupsPanel } from './components/BackupsPanel';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 import {
@@ -15,7 +31,7 @@ import {
   RotateCcwIcon,
   SettingsIcon,
 } from './components/Icons';
-import { OverviewPanel, type NavSection } from './components/OverviewPanel';
+import { OverviewPanel, type BatchStepError, type NavSection } from './components/OverviewPanel';
 import { PreflightPanel } from './components/PreflightPanel';
 import { RunsPanel } from './components/RunsPanel';
 import { SettingsPanel } from './components/SettingsPanel';
@@ -51,14 +67,27 @@ function loadInitialSettings(): OperatorSettings {
   }
 }
 
-function getTargetLabel(templateDir: string): string {
-  const trimmed = templateDir.trim();
-  if (!trimmed) {
-    return 'Local administration';
+function buildPageSubtitle(settings: OperatorSettings, health: HealthResponse | null): string {
+  const parts: string[] = [];
+  const trimmed = settings.templateDir.trim();
+  if (trimmed) {
+    const segments = trimmed.split('/').filter(Boolean);
+    const tail = segments[segments.length - 1] ?? trimmed;
+    parts.push(tail);
   }
-  const parts = trimmed.split('/').filter(Boolean);
-  const tail = parts[parts.length - 1] ?? trimmed;
-  return `${tail} • Local administration`;
+  parts.push(settings.profile === 'vm' ? 'VM profile' : 'Hardware profile');
+  parts.push(`Template ${health?.compatibleTemplateVersion ?? 'v1.1.1'}`);
+  parts.push('Local administration');
+  return parts.join(' • ');
+}
+
+function parsePositiveNumber(raw: string): number | undefined {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return undefined;
+  }
+  const num = Number(trimmed);
+  return Number.isFinite(num) && num > 0 ? num : undefined;
 }
 
 export function App() {
@@ -74,6 +103,14 @@ export function App() {
   const [latestPreflight, setLatestPreflight] = useState<RunDetail | null>(null);
   const [latestBackup, setLatestBackup] = useState<RunDetail | null>(null);
   const [runsRefreshToken, setRunsRefreshToken] = useState(0);
+
+  const [preflightResult, setPreflightResult] = useState<PreflightResponse | null>(null);
+  const [diagnosticsResult, setDiagnosticsResult] = useState<DiagnosticsResponse | null>(null);
+  const [backupResult, setBackupResult] = useState<BackupInspectResponse | null>(null);
+
+  const [batchRunning, setBatchRunning] = useState(false);
+  const [batchProgress, setBatchProgress] = useState<string | null>(null);
+  const [batchErrors, setBatchErrors] = useState<BatchStepError[]>([]);
 
   const handleSettingsChange = useCallback((next: OperatorSettings) => {
     setSettings(next);
@@ -131,7 +168,93 @@ export function App() {
     setRunsRefreshToken((n) => n + 1);
   }, [refreshHealth, refreshOverviewData]);
 
+  const handleRunAllChecks = useCallback(async () => {
+    if (!settings.templateDir.trim() || batchRunning || health?.diagnosticsRunning) {
+      return;
+    }
+
+    setBatchRunning(true);
+    setBatchErrors([]);
+    const errors: BatchStepError[] = [];
+
+    const timeoutMs = parsePositiveNumber(settings.timeoutMs);
+    const maxAgeHours = parsePositiveNumber(settings.maxAgeHours);
+
+    try {
+      setBatchProgress('Checking 1/3: Deployment…');
+      try {
+        const res = await runPreflight({
+          templateDir: settings.templateDir,
+          dataDir: settings.dataDir,
+          profile: settings.profile,
+        });
+        setPreflightResult(res);
+      } catch (err) {
+        const info = describeApiError(err);
+        errors.push({
+          step: 'Deployment preflight',
+          errorCode: info.errorCode,
+          detail: info.detail,
+        });
+      }
+
+      setBatchProgress('Checking 2/3: Diagnostics…');
+      try {
+        const res = await runDiagnostics({
+          templateDir: settings.templateDir,
+          profile: settings.profile,
+          ...(timeoutMs !== undefined ? { timeoutMs: Math.round(timeoutMs) } : {}),
+        });
+        setDiagnosticsResult(res);
+      } catch (err) {
+        const info = describeApiError(err);
+        errors.push({
+          step: 'Diagnostics',
+          errorCode: info.errorCode,
+          detail: info.detail,
+        });
+      }
+
+      setBatchProgress('Checking 3/3: Backups…');
+      try {
+        const res = await runBackupInspect({
+          templateDir: settings.templateDir,
+          dataDir: settings.dataDir,
+          ...(maxAgeHours !== undefined ? { maxAgeHours } : {}),
+        });
+        setBackupResult(res);
+      } catch (err) {
+        const info = describeApiError(err);
+        errors.push({
+          step: 'Backup integrity',
+          errorCode: info.errorCode,
+          detail: info.detail,
+        });
+      }
+
+      setBatchErrors(errors);
+    } finally {
+      setBatchProgress(null);
+      setBatchRunning(false);
+      await Promise.all([refreshHealth(), refreshOverviewData()]);
+      setRunsRefreshToken((n) => n + 1);
+    }
+  }, [
+    batchRunning,
+    health?.diagnosticsRunning,
+    refreshHealth,
+    refreshOverviewData,
+    settings.dataDir,
+    settings.maxAgeHours,
+    settings.profile,
+    settings.templateDir,
+    settings.timeoutMs,
+  ]);
+
   const serverOnline = health !== null && health.ok;
+  const apiStatusTooltip = `Local toolkit API on ${
+    health ? `${health.bindHost}:4310` : '127.0.0.1:4310'
+  } — does not guarantee deployment readiness`;
 
   return (
     <div className="ops-layout">
@@ -231,7 +354,7 @@ export function App() {
         <header className="top-header">
           <div className="top-header-titles">
             <h1 className="page-title">{VIEW_TITLES[activeNav]}</h1>
-            <div className="page-subtitle">{getTargetLabel(settings.templateDir)}</div>
+            <div className="page-subtitle">{buildPageSubtitle(settings, health)}</div>
           </div>
 
           <div className="header-meta">
@@ -242,11 +365,11 @@ export function App() {
             <span className="header-version">{health ? `v${health.version}` : 'v0.1.3'}</span>
 
             {healthLoading && !health ? (
-              <StatusPill status="neutral" label="Checking..." icon="dot" />
+              <StatusPill status="neutral" label="Checking..." icon="dot" title={apiStatusTooltip} />
             ) : serverOnline ? (
-              <StatusPill status="pass" label="Online" icon="dot" />
+              <StatusPill status="pass" label="Online" icon="dot" title={apiStatusTooltip} />
             ) : (
-              <StatusPill status="fail" label="Offline" icon="dot" />
+              <StatusPill status="fail" label="Offline" icon="dot" title={apiStatusTooltip} />
             )}
 
             <button
@@ -258,7 +381,7 @@ export function App() {
                 void refreshHealth();
                 void refreshOverviewData();
               }}
-              disabled={healthLoading}
+              disabled={healthLoading || batchRunning}
             >
               <RefreshCwIcon size={15} className={healthLoading ? 'spin' : undefined} />
             </button>
@@ -281,10 +404,18 @@ export function App() {
 
           {activeNav === 'overview' ? (
             <OverviewPanel
+              settings={settings}
+              serverOnline={serverOnline}
+              serverDiagnosticsRunning={Boolean(health?.diagnosticsRunning)}
               runs={runs}
               runsLoading={runsLoading}
               latestPreflight={latestPreflight}
               latestBackup={latestBackup}
+              batchRunning={batchRunning}
+              batchProgress={batchProgress}
+              batchErrors={batchErrors}
+              onClearBatchErrors={() => setBatchErrors([])}
+              onRunAllChecks={() => void handleRunAllChecks()}
               onNavigate={setActiveNav}
             />
           ) : null}
@@ -292,6 +423,9 @@ export function App() {
           {activeNav === 'deployment' ? (
             <PreflightPanel
               settings={settings}
+              result={preflightResult}
+              onResult={setPreflightResult}
+              latestSavedRun={latestPreflight}
               onOpenSettings={() => setActiveNav('settings')}
               onRunCompleted={handleRunCompleted}
             />
@@ -300,6 +434,8 @@ export function App() {
           {activeNav === 'backups' ? (
             <BackupsPanel
               settings={settings}
+              result={backupResult}
+              onResult={setBackupResult}
               onOpenSettings={() => setActiveNav('settings')}
               onRunCompleted={handleRunCompleted}
             />
@@ -308,6 +444,8 @@ export function App() {
           {activeNav === 'diagnostics' ? (
             <DiagnosticsPanel
               settings={settings}
+              result={diagnosticsResult}
+              onResult={setDiagnosticsResult}
               serverDiagnosticsRunning={Boolean(health?.diagnosticsRunning)}
               onOpenSettings={() => setActiveNav('settings')}
               onRunCompleted={handleRunCompleted}
