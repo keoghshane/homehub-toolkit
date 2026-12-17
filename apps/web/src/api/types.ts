@@ -1,0 +1,170 @@
+export type Profile = 'hardware' | 'vm';
+export type CheckStatus = 'pass' | 'warn' | 'fail' | 'skip';
+export type RunStatus = 'pass' | 'warn' | 'fail';
+export type RunKind = 'preflight' | 'diagnostics' | 'backup_inspect';
+
+export type EnvTier = 'required' | 'optional' | 'feature-dependent' | 'derived';
+export type EnvTierBucket = EnvTier | 'unclassified';
+
+export interface NormalizedCheck {
+  check: string;
+  status: CheckStatus;
+  durationMs: number;
+  errorCode: string | null;
+}
+
+export interface HealthResponse {
+  ok: boolean;
+  service: string;
+  version: string;
+  compatibleTemplateVersion: string;
+  bindHost: string;
+  diagnosticsRunning: boolean;
+}
+
+export interface PreflightRequest {
+  templateDir: string;
+  dataDir?: string;
+  profile?: Profile;
+}
+
+export interface EnvSyntaxError {
+  line: number;
+  errorCode: 'ENV_MISSING_EQUALS' | 'ENV_INVALID_KEY' | 'ENV_UNCLOSED_QUOTE' | 'ENV_TRAILING_CHARACTERS';
+}
+
+export interface DuplicateKeyFinding {
+  key: string;
+  lines: number[];
+}
+
+export interface PlaceholderFinding {
+  key: string;
+  line: number;
+  tier: EnvTierBucket;
+}
+
+export interface FeatureMissingFinding {
+  key: string;
+  feature: string;
+  toggleKey: string;
+}
+
+export interface DerivedErrorFinding {
+  key: string;
+  line: number | null;
+  expectedPort: number;
+  errorCode:
+    | 'DERIVED_URL_MISSING'
+    | 'DERIVED_BASE_MISSING'
+    | 'DERIVED_URL_INVALID'
+    | 'DERIVED_PROTOCOL_MISMATCH'
+    | 'DERIVED_DOMAIN_MISMATCH'
+    | 'DERIVED_PORT_MISMATCH';
+}
+
+export interface PreflightEnvSummary {
+  valid: boolean;
+  syntaxErrors: EnvSyntaxError[];
+  duplicateKeys: DuplicateKeyFinding[];
+  placeholders: PlaceholderFinding[];
+  missingRequired: string[];
+  missingFeatureDependent: FeatureMissingFinding[];
+  derivedErrors: DerivedErrorFinding[];
+  presentKeysByTier: Record<EnvTierBucket, string[]>;
+}
+
+export interface PreflightResponse {
+  runId: string;
+  kind: 'preflight';
+  profile: Profile;
+  templateVersion: string;
+  templateCommit: string;
+  status: RunStatus;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  checks: NormalizedCheck[];
+  envSummary: PreflightEnvSummary | null;
+}
+
+export interface DiagnosticsRequest {
+  templateDir: string;
+  profile?: Profile;
+  timeoutMs?: number;
+}
+
+export interface DiagnosticsResponse {
+  runId: string;
+  kind: 'diagnostics';
+  profile: Profile;
+  templateVersion: string;
+  templateCommit: string;
+  commandArgs: string[];
+  status: RunStatus;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  checks: NormalizedCheck[];
+}
+
+export interface BackupInspectRequest {
+  templateDir: string;
+  dataDir?: string;
+  maxAgeHours?: number;
+}
+
+export interface BackupTargetReport {
+  target: 'immich' | 'paperless';
+  pattern: string;
+  latestFile: string | null;
+  sizeBytes: number | null;
+  modifiedAt: string | null;
+  ageHours: number | null;
+  level1Status: CheckStatus;
+  level2Status: CheckStatus;
+  status: CheckStatus;
+  errorCode: string | null;
+}
+
+export interface BackupInspectResponse {
+  runId: string;
+  kind: 'backup_inspect';
+  templateVersion: string;
+  templateCommit: string;
+  validationLevel: string;
+  validationScope: string;
+  provesApplicationRecovery: boolean;
+  maxAgeHours: number;
+  status: RunStatus;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  targets: BackupTargetReport[];
+  checks: NormalizedCheck[];
+}
+
+export interface RunSummary {
+  id: string;
+  kind: RunKind;
+  templateVersion: string;
+  templateCommit: string;
+  profile: Profile;
+  status: RunStatus;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  checkCount: number;
+}
+
+export interface RunsListResponse {
+  runs: RunSummary[];
+}
+
+export interface RunDetail extends RunSummary {
+  checks: NormalizedCheck[];
+}
+
+export interface ApiErrorBody {
+  errorCode: string;
+}
