@@ -17,7 +17,7 @@ describe('preflight.ts', () => {
     assert.equal(result.errorCode, 'DB_DUMPS_ROOT_OWNED');
   });
   it('passes for a valid vm profile fixture and checks compose.vm.yaml', async () => {
-    const fixture = createSyntheticFixture({ tag: 'v1.1.0', includeComposeVm: true });
+    const fixture = createSyntheticFixture({ tag: 'v1.1.1', includeComposeVm: true });
     try {
       const result = await runPreflight({
         templateDir: fixture.templateDir,
@@ -26,7 +26,7 @@ describe('preflight.ts', () => {
       });
 
       assert.equal(result.status, 'pass');
-      assert.equal(result.templateVersion, 'v1.1.0');
+      assert.equal(result.templateVersion, 'v1.1.1');
       assert.match(result.templateCommit, /^[0-9a-f]{40}$/);
       assert.equal(result.checks.find((c) => c.check === 'profile.compose_vm')?.status, 'pass');
       assert.equal(result.checks.find((c) => c.check === 'storage.db_dumps')?.status, 'pass');
@@ -41,7 +41,7 @@ describe('preflight.ts', () => {
   });
 
   it('distinguishes vm vs hardware profile when compose.vm.yaml is absent', async () => {
-    const fixture = createSyntheticFixture({ tag: 'v1.1.0', includeComposeVm: false });
+    const fixture = createSyntheticFixture({ tag: 'v1.1.1', includeComposeVm: false });
     try {
       const hwResult = await runPreflight({
         templateDir: fixture.templateDir,
@@ -66,7 +66,7 @@ describe('preflight.ts', () => {
   });
 
   it('fails when db-dumps is missing or non-writable', async () => {
-    const fixture = createSyntheticFixture({ tag: 'v1.1.0', includeComposeVm: true });
+    const fixture = createSyntheticFixture({ tag: 'v1.1.1', includeComposeVm: true });
     try {
       // Non-writable db-dumps
       chmodSync(fixture.dbDumpsDir, 0o555);

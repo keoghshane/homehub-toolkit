@@ -92,7 +92,7 @@ export function createSyntheticFixture(options?: {
     execFileSync('git', ['add', 'compose.vm.yaml'], { cwd: templateDir, env: gitEnv });
   }
   execFileSync('git', ['commit', '-q', '-m', 'Synthetic template fixture'], { cwd: templateDir, env: gitEnv });
-  const tag = options?.tag ?? 'v1.1.0';
+  const tag = options?.tag ?? 'v1.1.1';
   if (tag.length > 0) {
     execFileSync('git', ['tag', tag], { cwd: templateDir, env: gitEnv });
   }

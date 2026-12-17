@@ -211,7 +211,7 @@ describe('env.ts parser and 4-tier validator', () => {
     );
   });
 
-  it('classifies all 41 audited client-hub-template 1c42839 keys with zero unclassified and passes minimal required set', () => {
+  it('classifies all 41 audited client-hub-template v1.1.1 (37a5007) keys with zero unclassified and passes minimal required set', () => {
     assert.equal(DEFAULT_ENV_SCHEMA.length, 41);
     const schemaKeys = new Set(DEFAULT_ENV_SCHEMA.map((s) => s.key));
     assert.equal(schemaKeys.size, 41);

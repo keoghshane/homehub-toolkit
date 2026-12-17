@@ -95,7 +95,7 @@ export function App() {
           <span className="meta-chip">
             Template{' '}
             <strong className="mono">
-              {health ? `${health.compatibleTemplateVersion} / 1c42839` : 'v1.1.0 / 1c42839'}
+              {health ? `${health.compatibleTemplateVersion} / 37a5007` : 'v1.1.1 / 37a5007'}
             </strong>
           </span>
 

@@ -73,7 +73,7 @@ function createServerFixture(): {
     env: gitEnv,
   });
   execFileSync('git', ['commit', '-q', '-m', 'Synthetic API fixture'], { cwd: templateDir, env: gitEnv });
-  execFileSync('git', ['tag', 'v1.1.0'], { cwd: templateDir, env: gitEnv });
+  execFileSync('git', ['tag', 'v1.1.1'], { cwd: templateDir, env: gitEnv });
 
   return {
     rootDir,
@@ -106,7 +106,7 @@ describe('Fastify server API and loopback binding', () => {
       assert.equal(healthJson.ok, true);
       assert.equal(healthJson.version, '0.1.2');
       assert.equal(healthJson.bindHost, '127.0.0.1');
-      assert.equal(healthJson.compatibleTemplateVersion, 'v1.1.0');
+      assert.equal(healthJson.compatibleTemplateVersion, 'v1.1.1');
 
       // POST /api/preflight
       const preflightRes = await app.inject({

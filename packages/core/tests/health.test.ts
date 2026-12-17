@@ -10,7 +10,7 @@ import { createSyntheticFixture, SYNTHETIC_SECRET_SENTINELS } from './helpers.js
 
 describe('health.ts and health-parser.ts', () => {
   it('runs --dry-run for hardware and --dry-run --skip-smart for vm profile', async () => {
-    const fixture = createSyntheticFixture({ tag: 'v1.1.0' });
+    const fixture = createSyntheticFixture({ tag: 'v1.1.1' });
     try {
       const lock = new DiagnosticsLock();
       const hw = await runDiagnostics({

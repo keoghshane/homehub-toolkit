@@ -13,7 +13,7 @@ describe('db.ts SQLite run log', () => {
     try {
       const recorded = db.recordRun({
         kind: 'diagnostics',
-        templateVersion: 'v1.1.0',
+        templateVersion: 'v1.1.1',
         templateCommit: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
         profile: 'vm',
         status: 'fail',
@@ -35,7 +35,7 @@ describe('db.ts SQLite run log', () => {
       const list = db.listRuns();
       assert.equal(list.length, 1);
       assert.equal(list[0]?.id, recorded.id);
-      assert.equal(list[0]?.templateVersion, 'v1.1.0');
+      assert.equal(list[0]?.templateVersion, 'v1.1.1');
       assert.equal(list[0]?.profile, 'vm');
       assert.equal(list[0]?.checkCount, 2);
 
