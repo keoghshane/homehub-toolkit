@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { describeApiError, runBackupInspect } from '../api/client';
-import type { BackupInspectResponse } from '../api/types';
+import type { BackupInspectResponse, TargetConfig } from '../api/types';
 import { ChecksTable } from './ChecksTable';
 import { StatusPill } from './StatusPill';
-import type { TargetConfig } from './TargetBar';
 
 export function BackupsPanel({
   target,
@@ -53,17 +52,15 @@ export function BackupsPanel({
             <h2 className="card-title">Backup Archive Inspector (Levels 1 &amp; 2)</h2>
             <div className="muted" style={{ fontSize: '12px' }}>
               Inspects latest <code>immich-postgres-*.sql.gz</code> and <code>paperless-db-*.sql.gz</code> presence,
-              size, freshness (Level 1), and <code>gzip -t</code> integrity (Level 2).
+              size, freshness (Level 1), and <code>gzip -t</code> integrity (Level 2). Defaults to{' '}
+              <code>HUB_DATA_DIR</code> or <code>/srv/hub/data</code>.
             </div>
           </div>
-          <button className="btn" type="submit" disabled={!canSubmit}>
-            {loading ? 'Inspecting Backups...' : 'Inspect Backups'}
-          </button>
         </div>
 
         <div className="form-row">
           <label className="field field-grow">
-            <span className="field-label">Template Path</span>
+            <span className="field-label">Template Path (required)</span>
             <input
               className="input input-mono"
               type="text"
@@ -78,7 +75,7 @@ export function BackupsPanel({
             <input
               className="input input-mono"
               type="text"
-              placeholder="HUB_DATA_DIR or /srv/hub/data"
+              placeholder="/srv/hub/data"
               value={target.dataDir}
               onChange={(e) => onTargetChange({ ...target, dataDir: e.target.value })}
             />
@@ -104,6 +101,17 @@ export function BackupsPanel({
             <div className="banner-body">Enter a positive number of hours, or leave blank for the 36h default.</div>
           </div>
         ) : null}
+
+        <div className="form-actions">
+          <span className="subtle" style={{ fontSize: '12px' }}>
+            {!target.templateDir.trim()
+              ? 'Enter a template directory path to inspect dump archives.'
+              : 'Checks archive files under <dataDir>/db-dumps.'}
+          </span>
+          <button className="btn" type="submit" disabled={!canSubmit}>
+            {loading ? 'Inspecting Backups...' : 'Inspect Backups'}
+          </button>
+        </div>
       </form>
 
       {errorInfo ? (

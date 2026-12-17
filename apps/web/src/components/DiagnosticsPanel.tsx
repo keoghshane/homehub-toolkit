@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { describeApiError, runDiagnostics } from '../api/client';
-import type { DiagnosticsResponse } from '../api/types';
+import type { DiagnosticsResponse, TargetConfig } from '../api/types';
 import { ChecksTable } from './ChecksTable';
 import { StatusPill } from './StatusPill';
-import type { TargetConfig } from './TargetBar';
 
 export function DiagnosticsPanel({
   target,
@@ -63,14 +62,11 @@ export function DiagnosticsPanel({
               enabled) behind an overlap lock. Raw script output is never persisted or returned.
             </div>
           </div>
-          <button className="btn" type="submit" disabled={!canSubmit}>
-            {loading ? 'Running Diagnostics...' : serverDiagnosticsRunning ? 'Lock Active...' : 'Run Diagnostics'}
-          </button>
         </div>
 
         <div className="form-row">
           <label className="field field-grow">
-            <span className="field-label">Template Path</span>
+            <span className="field-label">Template Path (required)</span>
             <input
               className="input input-mono"
               type="text"
@@ -86,7 +82,7 @@ export function DiagnosticsPanel({
               checked={target.profile === 'vm'}
               onChange={(e) => onTargetChange({ ...target, profile: e.target.checked ? 'vm' : 'hardware' })}
             />
-            <span>VM profile (--skip-smart)</span>
+            <span>VM profile (VirtualBox / skip SMART)</span>
           </label>
 
           <label className="field" style={{ maxWidth: '190px' }}>
@@ -118,6 +114,17 @@ export function DiagnosticsPanel({
             </div>
           </div>
         ) : null}
+
+        <div className="form-actions">
+          <span className="subtle" style={{ fontSize: '12px' }}>
+            {!target.templateDir.trim()
+              ? 'Enter a template directory path to enable diagnostics.'
+              : 'Runs under single-execution lock on apps/server.'}
+          </span>
+          <button className="btn" type="submit" disabled={!canSubmit}>
+            {loading ? 'Running Diagnostics...' : serverDiagnosticsRunning ? 'Lock Active...' : 'Run Diagnostics'}
+          </button>
+        </div>
       </form>
 
       {errorInfo ? (

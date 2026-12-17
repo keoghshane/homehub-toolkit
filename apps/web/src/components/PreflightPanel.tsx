@@ -1,9 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { describeApiError, runPreflight } from '../api/client';
-import type { EnvTierBucket, PreflightResponse } from '../api/types';
+import type { EnvTierBucket, PreflightResponse, TargetConfig } from '../api/types';
 import { ChecksTable } from './ChecksTable';
 import { StatusPill } from './StatusPill';
-import type { TargetConfig } from './TargetBar';
 
 const TIER_ORDER: readonly EnvTierBucket[] = [
   'required',
@@ -58,17 +57,15 @@ export function PreflightPanel({
             <h2 className="card-title">Preflight Validation</h2>
             <div className="muted" style={{ fontSize: '12px' }}>
               Validates template path, git tag/commit, 4-tier <code>.env</code> schema (without values), writable{' '}
-              <code>db-dumps</code>, and <code>compose.vm.yaml</code> when VM profile is active.
+              <code>db-dumps</code> (defaults to <code>HUB_DATA_DIR</code> or <code>/srv/hub/data</code>), and{' '}
+              <code>compose.vm.yaml</code> when VM profile is active.
             </div>
           </div>
-          <button className="btn" type="submit" disabled={!canSubmit}>
-            {loading ? 'Running Preflight...' : 'Run Preflight'}
-          </button>
         </div>
 
         <div className="form-row">
           <label className="field field-grow">
-            <span className="field-label">Template Path</span>
+            <span className="field-label">Template Path (required)</span>
             <input
               className="input input-mono"
               type="text"
@@ -82,7 +79,7 @@ export function PreflightPanel({
             <input
               className="input input-mono"
               type="text"
-              placeholder="HUB_DATA_DIR or /srv/hub/data"
+              placeholder="/srv/hub/data"
               value={target.dataDir}
               onChange={(e) => onTargetChange({ ...target, dataDir: e.target.value })}
             />
@@ -93,15 +90,20 @@ export function PreflightPanel({
               checked={target.profile === 'vm'}
               onChange={(e) => onTargetChange({ ...target, profile: e.target.checked ? 'vm' : 'hardware' })}
             />
-            <span>VM profile</span>
+            <span>VM profile (VirtualBox / skip SMART)</span>
           </label>
         </div>
 
-        {!target.templateDir.trim() ? (
-          <div className="subtle" style={{ fontSize: '12px' }}>
-            Enter a template directory path above to enable preflight.
-          </div>
-        ) : null}
+        <div className="form-actions">
+          <span className="subtle" style={{ fontSize: '12px' }}>
+            {!target.templateDir.trim()
+              ? 'Enter a template directory path to enable preflight.'
+              : 'Path & profile settings sync locally across tabs (zero secrets stored).'}
+          </span>
+          <button className="btn" type="submit" disabled={!canSubmit}>
+            {loading ? 'Running Preflight...' : 'Run Preflight'}
+          </button>
+        </div>
       </form>
 
       {errorInfo ? (

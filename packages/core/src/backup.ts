@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { readdir, stat } from 'node:fs/promises';
+import { access, constants, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { parseEnvFile } from './env.js';
@@ -106,10 +106,44 @@ async function resolveEffectiveDataDir(options: BackupInspectOptions, resolvedTe
   return DEFAULT_HUB_DATA_DIR;
 }
 
+export type GzipErrorCode =
+  | 'GZIP_TIMEOUT'
+  | 'GZIP_NOT_FOUND'
+  | 'ARCHIVE_UNREADABLE'
+  | 'ARCHIVE_CORRUPT';
+
+export function classifyGzipError(rawErr: unknown): GzipErrorCode {
+  const err = (typeof rawErr === 'object' && rawErr !== null ? rawErr : {}) as {
+    killed?: boolean;
+    code?: number | string;
+    signal?: string | null;
+    stderr?: string | Buffer;
+  };
+  if (err.killed || err.code === 'ETIMEDOUT' || err.signal === 'SIGTERM' || err.signal === 'SIGKILL') {
+    return 'GZIP_TIMEOUT';
+  }
+  if (err.code === 'ENOENT') {
+    return 'GZIP_NOT_FOUND';
+  }
+  if (err.code === 'EACCES' || err.code === 'EPERM') {
+    return 'ARCHIVE_UNREADABLE';
+  }
+  const stderrText =
+    typeof err.stderr === 'string'
+      ? err.stderr
+      : Buffer.isBuffer(err.stderr)
+        ? err.stderr.toString('utf8')
+        : '';
+  if (/permission denied|eacces|operation not permitted/i.test(stderrText)) {
+    return 'ARCHIVE_UNREADABLE';
+  }
+  return 'ARCHIVE_CORRUPT';
+}
+
 async function testGzipIntegrity(
   filePath: string,
   timeoutMs: number,
-): Promise<{ ok: boolean; durationMs: number; errorCode: string | null }> {
+): Promise<{ ok: boolean; durationMs: number; errorCode: GzipErrorCode | null }> {
   const start = Date.now();
   try {
     await execFileAsync('gzip', ['-t', filePath], {
@@ -120,18 +154,21 @@ async function testGzipIntegrity(
     return { ok: true, durationMs: Date.now() - start, errorCode: null };
   } catch (rawErr: unknown) {
     const durationMs = Date.now() - start;
-    const err = (typeof rawErr === 'object' && rawErr !== null ? rawErr : {}) as {
-      killed?: boolean;
-      code?: number | string;
-      signal?: string | null;
-    };
-    if (err.killed || err.code === 'ETIMEDOUT' || err.signal === 'SIGTERM' || err.signal === 'SIGKILL') {
-      return { ok: false, durationMs, errorCode: 'GZIP_TIMEOUT' };
+    let errorCode = classifyGzipError(rawErr);
+    if (errorCode === 'ARCHIVE_CORRUPT') {
+      try {
+        await access(filePath, constants.R_OK);
+      } catch (accessErr: unknown) {
+        const code =
+          typeof accessErr === 'object' && accessErr !== null && 'code' in accessErr
+            ? (accessErr as { code?: unknown }).code
+            : undefined;
+        if (code === 'EACCES' || code === 'EPERM') {
+          errorCode = 'ARCHIVE_UNREADABLE';
+        }
+      }
     }
-    if (err.code === 'ENOENT') {
-      return { ok: false, durationMs, errorCode: 'GZIP_NOT_FOUND' };
-    }
-    return { ok: false, durationMs, errorCode: 'ARCHIVE_CORRUPT' };
+    return { ok: false, durationMs, errorCode };
   }
 }
 

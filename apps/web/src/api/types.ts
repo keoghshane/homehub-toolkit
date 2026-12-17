@@ -1,4 +1,11 @@
 export type Profile = 'hardware' | 'vm';
+
+export interface TargetConfig {
+  templateDir: string;
+  dataDir: string;
+  profile: Profile;
+}
+
 export type CheckStatus = 'pass' | 'warn' | 'fail' | 'skip';
 export type RunStatus = 'pass' | 'warn' | 'fail';
 export type RunKind = 'preflight' | 'diagnostics' | 'backup_inspect';

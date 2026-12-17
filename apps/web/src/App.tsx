@@ -6,7 +6,7 @@ import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 import { PreflightPanel } from './components/PreflightPanel';
 import { RunsPanel } from './components/RunsPanel';
 import { StatusPill } from './components/StatusPill';
-import { TargetBar, type TargetConfig } from './components/TargetBar';
+import type { TargetConfig } from './api/types';
 
 type TabKey = 'preflight' | 'diagnostics' | 'backups' | 'runs';
 
@@ -133,8 +133,6 @@ export function App() {
           </div>
         </div>
       ) : null}
-
-      <TargetBar config={target} onChange={handleTargetChange} />
 
       <nav className="tabs" aria-label="Toolkit Views">
         <button
