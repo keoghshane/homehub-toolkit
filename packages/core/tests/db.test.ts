@@ -1,0 +1,58 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { RunLogDb } from '../src/db.js';
+import { createSyntheticFixture, SYNTHETIC_SECRET_SENTINELS } from './helpers.js';
+
+describe('db.ts SQLite run log', () => {
+  it('persists and queries runs and normalized checks with zero secret or raw output storage', () => {
+    const fixture = createSyntheticFixture();
+    const dbPath = path.join(fixture.rootDir, 'data', 'toolkit.db');
+    const db = new RunLogDb(dbPath);
+    try {
+      const recorded = db.recordRun({
+        kind: 'diagnostics',
+        templateVersion: 'v1.1.0',
+        templateCommit: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
+        profile: 'vm',
+        status: 'fail',
+        startedAt: '2026-12-16T10:00:00.000Z',
+        finishedAt: '2026-12-16T10:00:01.000Z',
+        durationMs: 1000,
+        checks: [
+          { check: 'docker_daemon', status: 'pass', durationMs: 12, errorCode: null },
+          {
+            check: 'immich_db',
+            status: 'fail',
+            durationMs: 44,
+            // Malicious/raw secret error string must be sanitized to UNKNOWN_ERROR
+            errorCode: `password=${SYNTHETIC_SECRET_SENTINELS[0]}`,
+          },
+        ],
+      });
+
+      const list = db.listRuns();
+      assert.equal(list.length, 1);
+      assert.equal(list[0]?.id, recorded.id);
+      assert.equal(list[0]?.templateVersion, 'v1.1.0');
+      assert.equal(list[0]?.profile, 'vm');
+      assert.equal(list[0]?.checkCount, 2);
+
+      const detail = db.getRunById(recorded.id);
+      assert.ok(detail);
+      assert.equal(detail.checks.length, 2);
+      assert.equal(detail.checks[1]?.errorCode, 'UNKNOWN_ERROR');
+    } finally {
+      db.close();
+    }
+
+    // Verify raw SQLite binary file contains zero secret sentinels
+    const rawDbBytes = readFileSync(dbPath);
+    for (const secret of SYNTHETIC_SECRET_SENTINELS) {
+      assert.equal(rawDbBytes.includes(Buffer.from(secret, 'utf8')), false);
+    }
+
+    fixture.cleanup();
+  });
+});

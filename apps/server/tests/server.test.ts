@@ -1,0 +1,182 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { gzipSync } from 'node:zlib';
+import { buildServer, LOOPBACK_HOST, resolveToolkitPort } from '../src/server.js';
+
+const SECRET_SENTINEL = 'SERVER_TEST_SECRET_VALUE_987654321';
+const SUBPROCESS_SECRET = 'SERVER_RAW_SUBPROCESS_LEAK_123456789';
+
+function createServerFixture(): {
+  rootDir: string;
+  templateDir: string;
+  dataDir: string;
+  dbPath: string;
+  cleanup: () => void;
+} {
+  const rootDir = mkdtempSync(path.join(os.tmpdir(), 'homehub-server-test-'));
+  const templateDir = path.join(rootDir, 'template');
+  const dataDir = path.join(rootDir, 'data');
+  const dbDumpsDir = path.join(dataDir, 'db-dumps');
+  const dbPath = path.join(rootDir, 'toolkit.db');
+
+  mkdirSync(path.join(templateDir, 'scripts'), { recursive: true });
+  mkdirSync(dbDumpsDir, { recursive: true });
+
+  writeFileSync(path.join(templateDir, 'compose.yaml'), 'services: {}\n', 'utf8');
+  writeFileSync(path.join(templateDir, 'compose.vm.yaml'), 'services: {}\n', 'utf8');
+
+  const envContent = [
+    'HUB_DOMAIN=hub.api.example',
+    'TZ=UTC',
+    `IMMICH_DB_PASSWORD="${SECRET_SENTINEL}#1=2"`,
+    `PAPERLESS_DB_PASSWORD='${SECRET_SENTINEL}_p'`,
+    `PAPERLESS_SECRET_KEY=${SECRET_SENTINEL}_k`,
+    `PAPERLESS_ADMIN_PASSWORD=${SECRET_SENTINEL}_a`,
+    `MEALIE_DB_PASSWORD=${SECRET_SENTINEL}_m`,
+    `HUB_DATA_DIR=${dataDir}`,
+    'PAPERLESS_URL=https://hub.api.example:8443',
+    'MEALIE_BASE_URL=https://hub.api.example:9443',
+  ].join('\n') + '\n';
+  writeFileSync(path.join(templateDir, '.env'), envContent, 'utf8');
+
+  const script = [
+    '#!/usr/bin/env bash',
+    'sleep 0.15',
+    `echo "RAW_LEAK=${SUBPROCESS_SECRET}"`,
+    'echo "[PASS] docker_daemon (11ms)"',
+    'if [[ "$*" == *"--skip-smart"* ]]; then',
+    '  echo "[SKIP] smart_health"',
+    'fi',
+    'exit 0',
+  ].join('\n') + '\n';
+  const scriptPath = path.join(templateDir, 'scripts', 'healthcheck.sh');
+  writeFileSync(scriptPath, script, 'utf8');
+  chmodSync(scriptPath, 0o755);
+
+  const validGz = gzipSync(Buffer.from('-- synthetic dump\nSELECT 1;\n', 'utf8'));
+  writeFileSync(path.join(dbDumpsDir, 'immich-postgres-2026-12-16.sql.gz'), validGz);
+  writeFileSync(path.join(dbDumpsDir, 'paperless-db-2026-12-16.sql.gz'), validGz);
+
+  const gitEnv = {
+    ...process.env,
+    GIT_AUTHOR_NAME: 'Synthetic Test',
+    GIT_AUTHOR_EMAIL: 'synthetic@example.invalid',
+    GIT_COMMITTER_NAME: 'Synthetic Test',
+    GIT_COMMITTER_EMAIL: 'synthetic@example.invalid',
+  };
+  execFileSync('git', ['init', '-q'], { cwd: templateDir, env: gitEnv });
+  execFileSync('git', ['add', 'compose.yaml', 'compose.vm.yaml', 'scripts/healthcheck.sh'], {
+    cwd: templateDir,
+    env: gitEnv,
+  });
+  execFileSync('git', ['commit', '-q', '-m', 'Synthetic API fixture'], { cwd: templateDir, env: gitEnv });
+  execFileSync('git', ['tag', 'v1.1.0'], { cwd: templateDir, env: gitEnv });
+
+  return {
+    rootDir,
+    templateDir,
+    dataDir,
+    dbPath,
+    cleanup: () => rmSync(rootDir, { recursive: true, force: true }),
+  };
+}
+
+describe('Fastify server API and loopback binding', () => {
+  it('enforces loopback host constant and validates TOOLKIT_PORT override only', () => {
+    assert.equal(LOOPBACK_HOST, '127.0.0.1');
+    assert.equal(resolveToolkitPort({}), 4310);
+    assert.equal(resolveToolkitPort({ TOOLKIT_PORT: '4399', TOOLKIT_HOST: '0.0.0.0' }), 4399);
+    assert.throws(() => resolveToolkitPort({ TOOLKIT_PORT: '0' }), /INVALID_TOOLKIT_PORT/);
+    assert.throws(() => resolveToolkitPort({ TOOLKIT_PORT: '70000' }), /INVALID_TOOLKIT_PORT/);
+    assert.throws(() => resolveToolkitPort({ TOOLKIT_PORT: 'abc' }), /INVALID_TOOLKIT_PORT/);
+  });
+
+  it('serves all P1 endpoints, enforces diagnostics overlap lock, and leaks zero secrets', async () => {
+    const fixture = createServerFixture();
+    const { app } = buildServer({ dbPath: fixture.dbPath });
+
+    try {
+      // GET /api/health
+      const healthRes = await app.inject({ method: 'GET', url: '/api/health' });
+      assert.equal(healthRes.statusCode, 200);
+      const healthJson = healthRes.json();
+      assert.equal(healthJson.ok, true);
+      assert.equal(healthJson.bindHost, '127.0.0.1');
+      assert.equal(healthJson.compatibleTemplateVersion, 'v1.1.0');
+
+      // POST /api/preflight
+      const preflightRes = await app.inject({
+        method: 'POST',
+        url: '/api/preflight',
+        payload: { templateDir: fixture.templateDir, dataDir: fixture.dataDir, profile: 'vm' },
+      });
+      assert.equal(preflightRes.statusCode, 200);
+      assert.equal(preflightRes.body.includes(SECRET_SENTINEL), false);
+      const preflightJson = preflightRes.json();
+      assert.equal(preflightJson.status, 'pass');
+      assert.ok(preflightJson.runId);
+
+      // POST /api/diagnostics/run with concurrent overlap check -> 409 Conflict
+      const [diag1, diag2] = await Promise.all([
+        app.inject({
+          method: 'POST',
+          url: '/api/diagnostics/run',
+          payload: { templateDir: fixture.templateDir, profile: 'vm' },
+        }),
+        app.inject({
+          method: 'POST',
+          url: '/api/diagnostics/run',
+          payload: { templateDir: fixture.templateDir, profile: 'vm' },
+        }),
+      ]);
+      const statuses = [diag1.statusCode, diag2.statusCode].sort();
+      assert.deepEqual(statuses, [200, 409]);
+
+      const okDiag = diag1.statusCode === 200 ? diag1 : diag2;
+      const conflictDiag = diag1.statusCode === 409 ? diag1 : diag2;
+      assert.equal(conflictDiag.json().errorCode, 'DIAGNOSTICS_ALREADY_RUNNING');
+      assert.equal(okDiag.body.includes(SUBPROCESS_SECRET), false);
+      assert.equal(okDiag.body.includes('RAW_LEAK'), false);
+
+      // POST /api/backups/inspect
+      const backupRes = await app.inject({
+        method: 'POST',
+        url: '/api/backups/inspect',
+        payload: { templateDir: fixture.templateDir, dataDir: fixture.dataDir },
+      });
+      assert.equal(backupRes.statusCode, 200);
+      const backupJson = backupRes.json();
+      assert.equal(backupJson.status, 'pass');
+      assert.equal(backupJson.provesApplicationRecovery, false);
+
+      // GET /api/runs
+      const runsRes = await app.inject({ method: 'GET', url: '/api/runs' });
+      assert.equal(runsRes.statusCode, 200);
+      const runsJson = runsRes.json();
+      assert.equal(runsJson.runs.length, 3);
+
+      // GET /api/runs/:id
+      const runDetailRes = await app.inject({
+        method: 'GET',
+        url: `/api/runs/${preflightJson.runId}`,
+      });
+      assert.equal(runDetailRes.statusCode, 200);
+      const runDetail = runDetailRes.json();
+      assert.equal(runDetail.id, preflightJson.runId);
+      assert.ok(Array.isArray(runDetail.checks));
+      assert.equal(runDetailRes.body.includes(SECRET_SENTINEL), false);
+
+      // 404 on unknown run ID
+      const missingRes = await app.inject({ method: 'GET', url: '/api/runs/does-not-exist' });
+      assert.equal(missingRes.statusCode, 404);
+      assert.equal(missingRes.json().errorCode, 'RUN_NOT_FOUND');
+    } finally {
+      await app.close();
+      fixture.cleanup();
+    }
+  });
+});

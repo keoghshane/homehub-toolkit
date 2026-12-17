@@ -1,0 +1,322 @@
+import Fastify, { type FastifyInstance } from 'fastify';
+import {
+  COMPATIBLE_TEMPLATE_VERSION,
+  DEFAULT_DB_PATH,
+  DiagnosticsLock,
+  DiagnosticsOverlapError,
+  RunLogDb,
+  TOOLKIT_VERSION,
+  inspectBackups,
+  runDiagnostics,
+  runPreflight,
+  type Profile,
+} from '@homehub-toolkit/core';
+
+/**
+ * Security guardrail: server MUST always bind strictly to IPv4 loopback.
+ * Non-loopback host overrides (e.g. TOOLKIT_HOST) are intentionally unsupported.
+ */
+export const LOOPBACK_HOST = '127.0.0.1' as const;
+export const DEFAULT_PORT = 4310;
+
+export interface BuildServerOptions {
+  dbPath?: string;
+  lock?: DiagnosticsLock;
+}
+
+export interface StartServerOptions extends BuildServerOptions {
+  port?: number;
+}
+
+export interface ServerBundle {
+  app: FastifyInstance;
+  db: RunLogDb;
+  lock: DiagnosticsLock;
+}
+
+export function resolveToolkitPort(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.TOOLKIT_PORT;
+  if (raw === undefined || raw.trim() === '') {
+    return DEFAULT_PORT;
+  }
+  const parsed = Number(raw);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+    throw new Error('INVALID_TOOLKIT_PORT');
+  }
+  return parsed;
+}
+
+function asObject(value: unknown): Record<string, unknown> | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return null;
+  }
+  return value as Record<string, unknown>;
+}
+
+function parseTemplateDir(body: Record<string, unknown>): string | null {
+  if (typeof body.templateDir !== 'string' || body.templateDir.trim().length === 0) {
+    return null;
+  }
+  return body.templateDir.trim();
+}
+
+function parseOptionalString(value: unknown): string | undefined | 'INVALID' {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    return 'INVALID';
+  }
+  return value.trim();
+}
+
+function parseOptionalProfile(value: unknown): Profile | undefined | 'INVALID' {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (value === 'hardware' || value === 'vm') {
+    return value;
+  }
+  return 'INVALID';
+}
+
+function parseOptionalPositiveNumber(value: unknown): number | undefined | 'INVALID' {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return 'INVALID';
+  }
+  return value;
+}
+
+export function buildServer(options: BuildServerOptions = {}): ServerBundle {
+  const dbPath = options.dbPath ?? process.env.TOOLKIT_DB_PATH ?? DEFAULT_DB_PATH;
+  const db = new RunLogDb(dbPath);
+  const lock = options.lock ?? new DiagnosticsLock();
+
+  // Logger disabled so request payloads, env values, or error strings are never written to stdout.
+  const app = Fastify({
+    logger: false,
+    bodyLimit: 64 * 1024,
+  });
+
+  app.setErrorHandler((err, _request, reply) => {
+    const statusCode =
+      typeof (err as { statusCode?: unknown }).statusCode === 'number'
+        ? ((err as { statusCode: number }).statusCode >= 400 && (err as { statusCode: number }).statusCode < 600
+            ? (err as { statusCode: number }).statusCode
+            : 500)
+        : 500;
+    const errorCode = statusCode === 400 ? 'INVALID_REQUEST' : 'INTERNAL_ERROR';
+    void reply.code(statusCode).send({ errorCode });
+  });
+
+  app.addHook('onClose', async () => {
+    db.close();
+  });
+
+  app.get('/api/health', async () => {
+    return {
+      ok: true,
+      service: 'homehub-toolkit',
+      version: TOOLKIT_VERSION,
+      compatibleTemplateVersion: COMPATIBLE_TEMPLATE_VERSION,
+      bindHost: LOOPBACK_HOST,
+      diagnosticsRunning: lock.isLocked(),
+    };
+  });
+
+  app.post('/api/preflight', async (request, reply) => {
+    const body = asObject(request.body);
+    if (!body) {
+      return reply.code(400).send({ errorCode: 'INVALID_BODY' });
+    }
+    const templateDir = parseTemplateDir(body);
+    if (!templateDir) {
+      return reply.code(400).send({ errorCode: 'MISSING_TEMPLATE_DIR' });
+    }
+    const dataDir = parseOptionalString(body.dataDir);
+    if (dataDir === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_DATA_DIR' });
+    }
+    const profile = parseOptionalProfile(body.profile);
+    if (profile === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_PROFILE' });
+    }
+
+    const result = await runPreflight({
+      templateDir,
+      dataDir,
+      profile,
+    });
+
+    const recorded = db.recordRun({
+      kind: result.kind,
+      templateVersion: result.templateVersion,
+      templateCommit: result.templateCommit,
+      profile: result.profile,
+      status: result.status,
+      startedAt: result.startedAt,
+      finishedAt: result.finishedAt,
+      durationMs: result.durationMs,
+      checks: result.checks,
+    });
+
+    return reply.code(200).send({
+      runId: recorded.id,
+      ...result,
+    });
+  });
+
+  app.post('/api/diagnostics/run', async (request, reply) => {
+    const body = asObject(request.body);
+    if (!body) {
+      return reply.code(400).send({ errorCode: 'INVALID_BODY' });
+    }
+    const templateDir = parseTemplateDir(body);
+    if (!templateDir) {
+      return reply.code(400).send({ errorCode: 'MISSING_TEMPLATE_DIR' });
+    }
+    const profile = parseOptionalProfile(body.profile);
+    if (profile === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_PROFILE' });
+    }
+    const timeoutMs = parseOptionalPositiveNumber(body.timeoutMs);
+    if (timeoutMs === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_TIMEOUT_MS' });
+    }
+
+    try {
+      const result = await runDiagnostics({
+        templateDir,
+        profile,
+        timeoutMs,
+        lock,
+      });
+
+      const recorded = db.recordRun({
+        kind: result.kind,
+        templateVersion: result.templateVersion,
+        templateCommit: result.templateCommit,
+        profile: result.profile,
+        status: result.status,
+        startedAt: result.startedAt,
+        finishedAt: result.finishedAt,
+        durationMs: result.durationMs,
+        checks: result.checks,
+      });
+
+      return reply.code(200).send({
+        runId: recorded.id,
+        ...result,
+      });
+    } catch (err: unknown) {
+      if (err instanceof DiagnosticsOverlapError) {
+        return reply.code(409).send({
+          errorCode: err.errorCode,
+        });
+      }
+      throw err;
+    }
+  });
+
+  app.post('/api/backups/inspect', async (request, reply) => {
+    const body = asObject(request.body);
+    if (!body) {
+      return reply.code(400).send({ errorCode: 'INVALID_BODY' });
+    }
+    const templateDir = parseTemplateDir(body);
+    if (!templateDir) {
+      return reply.code(400).send({ errorCode: 'MISSING_TEMPLATE_DIR' });
+    }
+    const dataDir = parseOptionalString(body.dataDir);
+    if (dataDir === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_DATA_DIR' });
+    }
+    const maxAgeHours = parseOptionalPositiveNumber(body.maxAgeHours);
+    if (maxAgeHours === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_MAX_AGE_HOURS' });
+    }
+
+    const result = await inspectBackups({
+      templateDir,
+      dataDir,
+      maxAgeHours,
+    });
+
+    const recorded = db.recordRun({
+      kind: result.kind,
+      templateVersion: result.templateVersion,
+      templateCommit: result.templateCommit,
+      profile: 'hardware',
+      status: result.status,
+      startedAt: result.startedAt,
+      finishedAt: result.finishedAt,
+      durationMs: result.durationMs,
+      checks: result.checks,
+    });
+
+    return reply.code(200).send({
+      runId: recorded.id,
+      ...result,
+    });
+  });
+
+  app.get('/api/runs', async (request, reply) => {
+    const query = asObject(request.query) ?? {};
+    const limitRaw = query.limit !== undefined ? Number(query.limit) : 50;
+    const offsetRaw = query.offset !== undefined ? Number(query.offset) : 0;
+    const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : 50;
+    const offset = Number.isFinite(offsetRaw) && offsetRaw >= 0 ? offsetRaw : 0;
+
+    const runs = db.listRuns(limit, offset);
+    return reply.code(200).send({ runs });
+  });
+
+  app.get('/api/runs/:id', async (request, reply) => {
+    const params = asObject(request.params);
+    const id = typeof params?.id === 'string' ? params.id.trim() : '';
+    if (id.length === 0) {
+      return reply.code(400).send({ errorCode: 'INVALID_RUN_ID' });
+    }
+
+    const run = db.getRunById(id);
+    if (!run) {
+      return reply.code(404).send({ errorCode: 'RUN_NOT_FOUND' });
+    }
+
+    return reply.code(200).send(run);
+  });
+
+  return { app, db, lock };
+}
+
+/**
+ * Starts the Fastify server hard-bound to 127.0.0.1.
+ * Port may be overridden via TOOLKIT_PORT (or options.port); host is never overridable.
+ */
+export async function startServer(options: StartServerOptions = {}): Promise<{
+  bundle: ServerBundle;
+  address: string;
+  port: number;
+  host: typeof LOOPBACK_HOST;
+}> {
+  const port = options.port ?? resolveToolkitPort();
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error('INVALID_TOOLKIT_PORT');
+  }
+
+  const bundle = buildServer(options);
+  const address = await bundle.app.listen({
+    host: LOOPBACK_HOST,
+    port,
+  });
+
+  return {
+    bundle,
+    address,
+    port,
+    host: LOOPBACK_HOST,
+  };
+}
