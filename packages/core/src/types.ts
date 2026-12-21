@@ -1,4 +1,4 @@
-export const TOOLKIT_VERSION = '0.1.4';
+export const TOOLKIT_VERSION = '0.1.5';
 export const COMPATIBLE_TEMPLATE_VERSION = 'v1.1.1';
 
 export type Profile = 'hardware' | 'vm';
