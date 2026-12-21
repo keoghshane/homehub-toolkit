@@ -6,11 +6,12 @@ This document defines the supported version pairings between `homehub-toolkit` a
 
 | `homehub-toolkit` | `client-hub-template` | Profiles Supported | Status | Notes |
 | --- | --- | --- | --- | --- |
-| `0.1.2` (`feat/apps-web`) | `v1.1.1` (`37a5007`) | `hardware`, `vm` | Supported (P1 Core + Web UI) | Synced 41-key env schema, `0640` dump permission / `ARCHIVE_UNREADABLE` handling, local React UI. |
+| `v0.1.4` | `v1.1.1` (`37a5007`) | `hardware`, `vm` | Supported (Current) | Safe numeric diagnostics metrics (`containers`, `diskRoot`), SQLite migration, light System overview dashboard with readiness bar and sequential `Run all checks`. |
+| `v0.1.3` | `v1.1.1` (`37a5007`) | `hardware`, `vm` | Superseded | Added `@homehub-toolkit/web`, `0640` dump permission / `ARCHIVE_UNREADABLE` handling, pinned `v1.1.1` (`37a5007`). |
 | `v0.1.2` | `v1.1.0` (`1c42839`) | `hardware`, `vm` | Superseded | Synced 41-key env schema (`1c42839`), real `v1.1.0` healthcheck parser, L1/L2 backup archive inspection. |
 | `v0.1.0` – `v0.1.1` | `v1.1.0` | `hardware`, `vm` | Superseded | Earlier P1 releases (`v0.1.1` added `v1.1.0` disk/`detect_virt` parser support). |
 
-## Contract Details (`feat/apps-web` -> `v1.1.1` / `37a5007`)
+## Contract Details (`v0.1.4` -> `v1.1.1` / `37a5007`)
 
 ### 1. Environment Schema (4-Tier, 41 Audited Keys)
 Note: `MEALIE_DB_PASSWORD` does **not** exist in `client-hub-template` (Mealie uses `DB_ENGINE: sqlite`).
@@ -32,8 +33,9 @@ Note: `MEALIE_DB_PASSWORD` does **not** exist in `client-hub-template` (Mealie u
 - VM profile (`--vm` / `profile: "vm"`): requires `compose.vm.yaml` in the template root and invokes `scripts/healthcheck.sh --dry-run --skip-smart`.
 - Hardware profile (default): invokes `scripts/healthcheck.sh --dry-run`.
 
-### 3. Diagnostics Output Parser
+### 3. Diagnostics Output Parser & Safe Numeric Metrics
 - `packages/core/src/health-parser.ts` is intentionally decoupled from subprocess execution so its line patterns can be verified directly against `client-hub-template` `scripts/healthcheck.sh` output.
+- Diagnostics responses and SQLite run summaries expose only normalized checks plus two secret-free numeric summaries parsed safely from dry-run output (`containers: { running, total } | null` and `diskRoot: { usedPercent } | null`).
 - Raw subprocess output is never persisted or returned by the CLI, API, or SQLite run log.
 
 ### 4. Backup Inspector Scope
@@ -43,4 +45,5 @@ Note: `MEALIE_DB_PASSWORD` does **not** exist in `client-hub-template` (Mealie u
 
 ### 5. Security & Bind Policy
 - The Fastify server is hard-bound to loopback (`127.0.0.1`, default port `4310`, `TOOLKIT_PORT` override only; non-loopback host overrides are not permitted).
-- Secret values and raw subprocess output are never logged, printed, returned in API responses, or stored in SQLite.
+- `apps/web` Vite dev/preview servers bind strictly to `127.0.0.1` and proxy `/api` to `http://127.0.0.1:4310` with zero wildcard CORS.
+- Secret values and raw subprocess output are never logged, printed, returned in API responses, displayed in the UI, or stored in SQLite.
