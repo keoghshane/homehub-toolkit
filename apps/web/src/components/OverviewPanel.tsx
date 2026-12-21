@@ -343,6 +343,16 @@ export function OverviewPanel({
   // Deployment readiness rows
   const domainRow = deriveReadinessRow(latestPreflight, (name) => name.startsWith('env.derived.'));
 
+  const envBaseRow = deriveReadinessRow(
+    latestPreflight,
+    (name) =>
+      name === 'env.file' ||
+      name === 'env.syntax' ||
+      name.startsWith('env.duplicate') ||
+      name.startsWith('env.required') ||
+      name.startsWith('env.feature'),
+  );
+
   const envSettingsRow: { status: PillVariant; label: string; desc: string } = !latestPreflight
     ? {
         status: 'neutral',
@@ -355,28 +365,27 @@ export function OverviewPanel({
           label: 'Needs review',
           desc: `${preflightKpi.placeholderCount} placeholder ${preflightKpi.placeholderCount === 1 ? 'setting needs' : 'settings need'} updating in .env.`,
         }
-      : deriveReadinessRow(
-            latestPreflight,
-            (name) =>
-              name === 'env.file' ||
-              name === 'env.syntax' ||
-              name.startsWith('env.duplicate') ||
-              name.startsWith('env.required') ||
-              name.startsWith('env.feature'),
-          ).status === 'fail'
+      : envBaseRow.status === 'neutral'
         ? {
-            status: 'fail',
-            label: 'Fail',
-            desc: 'Required environment settings are missing or invalid.',
+            status: 'neutral',
+            label: 'Not checked',
+            desc: 'Checks required keys and placeholder settings in .env.',
           }
-        : {
-            status: 'pass',
-            label: 'Pass',
-            desc: 'All required and optional .env settings validated.',
-          };
+        : envBaseRow.status === 'fail'
+          ? {
+              status: 'fail',
+              label: 'Fail',
+              desc: 'Required environment settings are missing or invalid.',
+            }
+          : {
+              status: 'pass',
+              label: 'Pass',
+              desc: 'All required and optional .env settings validated.',
+            };
 
   const storagePermRow = deriveReadinessRow(latestPreflight, (name) => name === 'storage.db_dumps');
 
+  const vmComposeCheck = latestPreflight?.checks.find((c) => c.check === 'profile.compose_vm');
   const vmProfileRow: { status: PillVariant; label: string; desc: string } = !latestPreflight
     ? {
         status: 'neutral',
@@ -384,17 +393,23 @@ export function OverviewPanel({
         desc: 'Virtual machine compose overlay and SMART posture.',
       }
     : latestPreflight.profile === 'vm'
-      ? latestPreflight.checks.find((c) => c.check === 'profile.compose_vm')?.status === 'pass'
+      ? !vmComposeCheck
         ? {
-            status: 'pass',
-            label: 'Pass',
-            desc: 'Virtual machine compose overlay checked.',
+            status: 'neutral',
+            label: 'Not checked',
+            desc: 'Virtual machine compose overlay and SMART posture.',
           }
-        : {
-            status: 'fail',
-            label: 'Fail',
-            desc: 'compose.vm.yaml is missing or unreadable.',
-          }
+        : vmComposeCheck.status === 'pass'
+          ? {
+              status: 'pass',
+              label: 'Pass',
+              desc: 'Virtual machine compose overlay checked.',
+            }
+          : {
+              status: 'fail',
+              label: 'Fail',
+              desc: 'compose.vm.yaml is missing or unreadable.',
+            }
       : {
           status: 'pass',
           label: 'Hardware',
@@ -459,6 +474,15 @@ export function OverviewPanel({
         </div>
 
         <div className="action-bar-right">
+          {!hasTemplate ? (
+            <button
+              type="button"
+              className="quiet-link"
+              onClick={() => onNavigate('settings')}
+            >
+              Configure in Settings →
+            </button>
+          ) : null}
           <button
             type="button"
             className="btn btn-sm"
