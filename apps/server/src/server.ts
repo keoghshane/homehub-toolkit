@@ -11,6 +11,7 @@ import {
   runPreflight,
   type Profile,
 } from '@homehub-toolkit/core';
+import { registerStaticUi, resolveDefaultWebDistDir } from './static.js';
 
 /**
  * Security guardrail: server MUST always bind strictly to IPv4 loopback.
@@ -22,6 +23,12 @@ export const DEFAULT_PORT = 4310;
 export interface BuildServerOptions {
   dbPath?: string;
   lock?: DiagnosticsLock;
+  /**
+   * Directory containing the prebuilt `apps/web/dist` bundle.
+   * Defaults to `TOOLKIT_WEB_DIST` or the workspace `apps/web/dist` if present.
+   * Pass `null` to run in API-only mode.
+   */
+  webDistDir?: string | null;
 }
 
 export interface StartServerOptions extends BuildServerOptions {
@@ -32,6 +39,7 @@ export interface ServerBundle {
   app: FastifyInstance;
   db: RunLogDb;
   lock: DiagnosticsLock;
+  uiServed: boolean;
 }
 
 export function resolveToolkitPort(env: NodeJS.ProcessEnv = process.env): number {
@@ -94,6 +102,7 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
   const dbPath = options.dbPath ?? process.env.TOOLKIT_DB_PATH ?? DEFAULT_DB_PATH;
   const db = new RunLogDb(dbPath);
   const lock = options.lock ?? new DiagnosticsLock();
+  let uiServed = false;
 
   // Logger disabled so request payloads, env values, or error strings are never written to stdout.
   const app = Fastify({
@@ -112,6 +121,10 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
     void reply.code(statusCode).send({ errorCode });
   });
 
+  app.setNotFoundHandler((_request, reply) => {
+    void reply.code(404).send({ errorCode: 'NOT_FOUND' });
+  });
+
   app.addHook('onClose', async () => {
     db.close();
   });
@@ -124,6 +137,7 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
       compatibleTemplateVersion: COMPATIBLE_TEMPLATE_VERSION,
       bindHost: LOOPBACK_HOST,
       diagnosticsRunning: lock.isLocked(),
+      uiServed,
     };
   });
 
@@ -291,7 +305,15 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
     return reply.code(200).send(run);
   });
 
-  return { app, db, lock };
+  const resolvedWebDistDir =
+    options.webDistDir === null
+      ? null
+      : (options.webDistDir ??
+        (process.env.TOOLKIT_WEB_DIST?.trim() ? process.env.TOOLKIT_WEB_DIST.trim() : resolveDefaultWebDistDir()));
+
+  uiServed = registerStaticUi(app, resolvedWebDistDir);
+
+  return { app, db, lock, uiServed };
 }
 
 /**

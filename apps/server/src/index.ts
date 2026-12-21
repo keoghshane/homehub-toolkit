@@ -9,7 +9,8 @@ const isDirectExecution =
 if (isDirectExecution) {
   startServer()
     .then(({ bundle, port }) => {
-      process.stdout.write(`homehub-toolkit server listening on http://${LOOPBACK_HOST}:${port}\n`);
+      const modeLabel = bundle.uiServed ? 'UI + API' : 'API only';
+      process.stdout.write(`homehub-toolkit server listening on http://${LOOPBACK_HOST}:${port} (${modeLabel})\n`);
 
       let closing = false;
       const shutdown = () => {

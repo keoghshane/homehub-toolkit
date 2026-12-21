@@ -34,7 +34,29 @@ npm run build
 npm test
 ```
 
-### Run the Local Operator UI (Two Terminals)
+### Run in Single-Process Mode (Recommended for Hubs)
+
+Builds all workspaces and serves both the built web UI (`apps/web/dist`) and API from a single process on `http://127.0.0.1:4310`:
+
+```bash
+npm run serve
+```
+
+If already built (`npm run build`), start without rebuilding:
+
+```bash
+npm start
+```
+
+When running on a remote hub, forward a single loopback port over SSH:
+
+```bash
+ssh -L 4310:127.0.0.1:4310 <user>@<hub-host>
+```
+
+Then open `http://127.0.0.1:4310` in your local browser. (`TOOLKIT_PORT` overrides the port; `TOOLKIT_WEB_DIST` optionally overrides the static UI directory; host is always hard-bound to `127.0.0.1`.)
+
+### Run in Hot-Reload Dev Mode (Two Terminals)
 
 Terminal 1 — start the loopback API on `127.0.0.1:4310`:
 
@@ -48,7 +70,7 @@ Terminal 2 — start the Vite UI on `127.0.0.1:5173` (proxying `/api` to `127.0.
 npm run dev:web
 ```
 
-Open `http://127.0.0.1:5173` locally (or via SSH local port forwarding when running on a test hub).
+Open `http://127.0.0.1:5173` locally.
 
 ### Run the CLI Directly
 

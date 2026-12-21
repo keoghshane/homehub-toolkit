@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -186,6 +186,109 @@ describe('Fastify server API and loopback binding', () => {
     } finally {
       await app.close();
       fixture.cleanup();
+    }
+  });
+
+  it('serves prebuilt static UI assets with security headers and blocks traversal, dotfiles, and symlink escapes', async () => {
+    const rootDir = mkdtempSync(path.join(os.tmpdir(), 'homehub-static-test-'));
+    const webDistDir = path.join(rootDir, 'dist');
+    const assetsDir = path.join(webDistDir, 'assets');
+    const dbPath = path.join(rootDir, 'toolkit.db');
+    const outsideSecretPath = path.join(rootDir, 'outside-secret.txt');
+
+    mkdirSync(assetsDir, { recursive: true });
+    writeFileSync(path.join(webDistDir, 'index.html'), '<!doctype html><html><body>HomeHub UI</body></html>', 'utf8');
+    writeFileSync(path.join(assetsDir, 'app-abc123.js'), 'console.log("ok");\n', 'utf8');
+    writeFileSync(path.join(assetsDir, 'app-abc123.css'), 'body { color: #111; }\n', 'utf8');
+    writeFileSync(path.join(webDistDir, '.env'), `SECRET=${SECRET_SENTINEL}\n`, 'utf8');
+    writeFileSync(outsideSecretPath, `OUTSIDE=${SECRET_SENTINEL}\n`, 'utf8');
+    symlinkSync(outsideSecretPath, path.join(webDistDir, 'escape.txt'));
+
+    const { app, uiServed } = buildServer({ dbPath, webDistDir });
+
+    try {
+      assert.equal(uiServed, true);
+
+      // /api/health reports uiServed: true
+      const healthRes = await app.inject({ method: 'GET', url: '/api/health' });
+      assert.equal(healthRes.statusCode, 200);
+      assert.equal(healthRes.json().uiServed, true);
+
+      // Root serves index.html with no-cache and security headers
+      const rootRes = await app.inject({ method: 'GET', url: '/' });
+      assert.equal(rootRes.statusCode, 200);
+      assert.match(String(rootRes.headers['content-type']), /^text\/html/);
+      assert.equal(rootRes.headers['cache-control'], 'no-cache');
+      assert.equal(rootRes.headers['x-content-type-options'], 'nosniff');
+      assert.equal(rootRes.headers['x-frame-options'], 'DENY');
+      assert.equal(rootRes.headers['referrer-policy'], 'no-referrer');
+      assert.equal(rootRes.body.includes('HomeHub UI'), true);
+
+      // HEAD / succeeds with empty body
+      const headRes = await app.inject({ method: 'HEAD', url: '/' });
+      assert.equal(headRes.statusCode, 200);
+      assert.equal(headRes.body, '');
+
+      // Extensionless SPA routes fall back to index.html
+      const spaRes = await app.inject({ method: 'GET', url: '/settings' });
+      assert.equal(spaRes.statusCode, 200);
+      assert.equal(spaRes.body.includes('HomeHub UI'), true);
+
+      // Hashed JS and CSS assets get proper MIME types and immutable caching
+      const jsRes = await app.inject({ method: 'GET', url: '/assets/app-abc123.js' });
+      assert.equal(jsRes.statusCode, 200);
+      assert.match(String(jsRes.headers['content-type']), /^application\/javascript/);
+      assert.equal(jsRes.headers['cache-control'], 'public, max-age=31536000, immutable');
+
+      const cssRes = await app.inject({ method: 'GET', url: '/assets/app-abc123.css' });
+      assert.equal(cssRes.statusCode, 200);
+      assert.match(String(cssRes.headers['content-type']), /^text\/css/);
+
+      // Missing asset returns 404 (not index.html)
+      const missingAsset = await app.inject({ method: 'GET', url: '/assets/missing.js' });
+      assert.equal(missingAsset.statusCode, 404);
+      assert.equal(missingAsset.json().errorCode, 'NOT_FOUND');
+
+      // Unknown /api/* route returns JSON 404 (never HTML fallback)
+      const unknownApi = await app.inject({ method: 'GET', url: '/api/does-not-exist' });
+      assert.equal(unknownApi.statusCode, 404);
+      assert.equal(unknownApi.json().errorCode, 'NOT_FOUND');
+
+      // Path traversal, dotfile, and symlink escape attempts are blocked
+      for (const badPath of [
+        '/../outside-secret.txt',
+        '/%2e%2e/outside-secret.txt',
+        '/.env',
+        '/escape.txt',
+      ]) {
+        const res = await app.inject({ method: 'GET', url: badPath });
+        assert.equal(res.statusCode, 404, `Expected 404 for ${badPath}`);
+        assert.equal(res.body.includes(SECRET_SENTINEL), false, `Secret leaked for ${badPath}`);
+      }
+    } finally {
+      await app.close();
+      rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  it('falls back cleanly to API-only mode when webDistDir is null or missing', async () => {
+    const rootDir = mkdtempSync(path.join(os.tmpdir(), 'homehub-apionly-test-'));
+    const dbPath = path.join(rootDir, 'toolkit.db');
+    const { app, uiServed } = buildServer({ dbPath, webDistDir: null });
+
+    try {
+      assert.equal(uiServed, false);
+
+      const healthRes = await app.inject({ method: 'GET', url: '/api/health' });
+      assert.equal(healthRes.statusCode, 200);
+      assert.equal(healthRes.json().uiServed, false);
+
+      const rootRes = await app.inject({ method: 'GET', url: '/' });
+      assert.equal(rootRes.statusCode, 404);
+      assert.equal(rootRes.json().errorCode, 'NOT_FOUND');
+    } finally {
+      await app.close();
+      rmSync(rootDir, { recursive: true, force: true });
     }
   });
 });

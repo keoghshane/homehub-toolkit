@@ -14,6 +14,8 @@
     "build": "npm run build --workspace=@homehub-toolkit/core && npm run build --workspace=@homehub-toolkit/server && npm run build --workspace=@homehub-toolkit/web",
     "typecheck": "npm run typecheck --workspace=@homehub-toolkit/core && npm run typecheck --workspace=@homehub-toolkit/server && npm run typecheck --workspace=@homehub-toolkit/web",
     "test": "npm test --workspace=@homehub-toolkit/core && npm test --workspace=@homehub-toolkit/server",
+    "start": "npm run start --workspace=@homehub-toolkit/server",
+    "serve": "npm run build && npm run start --workspace=@homehub-toolkit/server",
     "dev:server": "npm run build --workspace=@homehub-toolkit/core && npm run build --workspace=@homehub-toolkit/server && npm run start --workspace=@homehub-toolkit/server",
     "dev:web": "npm run dev --workspace=@homehub-toolkit/web",
     "clean": "rm -rf packages/core/dist apps/server/dist apps/web/dist"

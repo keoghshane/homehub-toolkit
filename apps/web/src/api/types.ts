@@ -38,6 +38,7 @@ export interface HealthResponse {
   compatibleTemplateVersion: string;
   bindHost: string;
   diagnosticsRunning: boolean;
+  uiServed?: boolean;
 }
 
 export interface PreflightRequest {
