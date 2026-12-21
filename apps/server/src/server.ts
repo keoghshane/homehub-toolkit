@@ -4,12 +4,16 @@ import {
   DEFAULT_DB_PATH,
   DiagnosticsLock,
   DiagnosticsOverlapError,
+  RestoreDrillLock,
+  RestoreDrillOverlapError,
   RunLogDb,
   TOOLKIT_VERSION,
   inspectBackups,
   runDiagnostics,
   runPreflight,
+  runRestoreDrill,
   type Profile,
+  type RestoreDrillExecutor,
 } from '@homehub-toolkit/core';
 import { registerStaticUi, resolveDefaultWebDistDir } from './static.js';
 
@@ -23,6 +27,8 @@ export const DEFAULT_PORT = 4310;
 export interface BuildServerOptions {
   dbPath?: string;
   lock?: DiagnosticsLock;
+  restoreLock?: RestoreDrillLock;
+  restoreDrillExecutor?: RestoreDrillExecutor;
   /**
    * Directory containing the prebuilt `apps/web/dist` bundle.
    * Defaults to `TOOLKIT_WEB_DIST` or the workspace `apps/web/dist` if present.
@@ -39,6 +45,7 @@ export interface ServerBundle {
   app: FastifyInstance;
   db: RunLogDb;
   lock: DiagnosticsLock;
+  restoreLock: RestoreDrillLock;
   uiServed: boolean;
 }
 
@@ -102,6 +109,7 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
   const dbPath = options.dbPath ?? process.env.TOOLKIT_DB_PATH ?? DEFAULT_DB_PATH;
   const db = new RunLogDb(dbPath);
   const lock = options.lock ?? new DiagnosticsLock();
+  const restoreLock = options.restoreLock ?? new RestoreDrillLock();
   let uiServed = false;
 
   // Logger disabled so request payloads, env values, or error strings are never written to stdout.
@@ -137,6 +145,7 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
       compatibleTemplateVersion: COMPATIBLE_TEMPLATE_VERSION,
       bindHost: LOOPBACK_HOST,
       diagnosticsRunning: lock.isLocked(),
+      restoreDrillRunning: restoreLock.isLocked(),
       uiServed,
     };
   });
@@ -250,6 +259,14 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
     if (dataDir === 'INVALID') {
       return reply.code(400).send({ errorCode: 'INVALID_DATA_DIR' });
     }
+    const localReposDir = parseOptionalString(body.localReposDir);
+    if (localReposDir === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_LOCAL_REPOS_DIR' });
+    }
+    const backrestConfigPath = parseOptionalString(body.backrestConfigPath);
+    if (backrestConfigPath === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_BACKREST_CONFIG_PATH' });
+    }
     const maxAgeHours = parseOptionalPositiveNumber(body.maxAgeHours);
     if (maxAgeHours === 'INVALID') {
       return reply.code(400).send({ errorCode: 'INVALID_MAX_AGE_HOURS' });
@@ -258,6 +275,8 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
     const result = await inspectBackups({
       templateDir,
       dataDir,
+      localReposDir,
+      backrestConfigPath,
       maxAgeHours,
     });
 
@@ -277,6 +296,59 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
       runId: recorded.id,
       ...result,
     });
+  });
+
+  app.post('/api/backups/restore-drill', async (request, reply) => {
+    const body = asObject(request.body);
+    if (!body) {
+      return reply.code(400).send({ errorCode: 'INVALID_BODY' });
+    }
+    const templateDir = parseTemplateDir(body);
+    if (!templateDir) {
+      return reply.code(400).send({ errorCode: 'MISSING_TEMPLATE_DIR' });
+    }
+    const dataDir = parseOptionalString(body.dataDir);
+    if (dataDir === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_DATA_DIR' });
+    }
+    const timeoutMs = parseOptionalPositiveNumber(body.timeoutMs);
+    if (timeoutMs === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_TIMEOUT_MS' });
+    }
+
+    try {
+      const result = await runRestoreDrill({
+        templateDir,
+        dataDir,
+        timeoutMs,
+        lock: restoreLock,
+        executor: options.restoreDrillExecutor,
+      });
+
+      const recorded = db.recordRun({
+        kind: result.kind,
+        templateVersion: result.templateVersion,
+        templateCommit: result.templateCommit,
+        profile: 'hardware',
+        status: result.status,
+        startedAt: result.startedAt,
+        finishedAt: result.finishedAt,
+        durationMs: result.durationMs,
+        checks: result.checks,
+      });
+
+      return reply.code(200).send({
+        runId: recorded.id,
+        ...result,
+      });
+    } catch (err: unknown) {
+      if (err instanceof RestoreDrillOverlapError) {
+        return reply.code(409).send({
+          errorCode: err.errorCode,
+        });
+      }
+      throw err;
+    }
   });
 
   app.get('/api/runs', async (request, reply) => {
@@ -313,7 +385,7 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
 
   uiServed = registerStaticUi(app, resolvedWebDistDir);
 
-  return { app, db, lock, uiServed };
+  return { app, db, lock, restoreLock, uiServed };
 }
 
 /**

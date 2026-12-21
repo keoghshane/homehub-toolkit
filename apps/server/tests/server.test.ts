@@ -97,7 +97,28 @@ describe('Fastify server API and loopback binding', () => {
 
   it('serves all P1 endpoints, enforces diagnostics overlap lock, and leaks zero secrets', async () => {
     const fixture = createServerFixture();
-    const { app } = buildServer({ dbPath: fixture.dbPath });
+    const backrestConfigPath = path.join(fixture.rootDir, 'backrest-config.json');
+    writeFileSync(
+      backrestConfigPath,
+      JSON.stringify({
+        repos: [{ id: 'offsite-id', uri: 's3:https://private.example/bucket', password: SECRET_SENTINEL }],
+        plans: [{ id: 'plan-1', repo: 'offsite-id', disabled: false }],
+      }),
+      'utf8',
+    );
+
+    const { app } = buildServer({
+      dbPath: fixture.dbPath,
+      restoreDrillExecutor: {
+        async checkDockerAvailable() {
+          await new Promise((r) => setTimeout(r, 80));
+          return { ok: true, durationMs: 80, errorCode: null };
+        },
+        async restoreTargetDump(params) {
+          return { ok: true, tableCount: params.target === 'immich' ? 30 : 12, durationMs: 10, errorCode: null };
+        },
+      },
+    });
 
     try {
       // GET /api/health
@@ -108,6 +129,7 @@ describe('Fastify server API and loopback binding', () => {
       assert.equal(healthJson.version, '0.1.5');
       assert.equal(healthJson.bindHost, '127.0.0.1');
       assert.equal(healthJson.compatibleTemplateVersion, 'v1.1.1');
+      assert.equal(healthJson.restoreDrillRunning, false);
 
       // POST /api/preflight
       const preflightRes = await app.inject({
@@ -146,25 +168,59 @@ describe('Fastify server API and loopback binding', () => {
       assert.deepEqual(diagJson.containers, { running: 12, total: 12 });
       assert.deepEqual(diagJson.diskRoot, { usedPercent: 48 });
 
-      // POST /api/backups/inspect
+      // POST /api/backups/inspect (includes read-only coverage with zero secret/URI leakage)
       const backupRes = await app.inject({
         method: 'POST',
         url: '/api/backups/inspect',
-        payload: { templateDir: fixture.templateDir, dataDir: fixture.dataDir },
+        payload: {
+          templateDir: fixture.templateDir,
+          dataDir: fixture.dataDir,
+          backrestConfigPath,
+        },
       });
       assert.equal(backupRes.statusCode, 200);
+      assert.equal(backupRes.body.includes(SECRET_SENTINEL), false);
+      assert.equal(backupRes.body.includes('private.example'), false);
       const backupJson = backupRes.json();
       assert.equal(backupJson.status, 'pass');
       assert.equal(backupJson.provesApplicationRecovery, false);
+      assert.equal(backupJson.coverage.offsite.configured, true);
+      assert.equal(backupJson.coverage.offsite.remoteProbed, false);
+      assert.deepEqual(backupJson.coverage.offsite.schemes, ['s3']);
+
+      // POST /api/backups/restore-drill with concurrent overlap check -> 409 Conflict
+      const [drill1, drill2] = await Promise.all([
+        app.inject({
+          method: 'POST',
+          url: '/api/backups/restore-drill',
+          payload: { templateDir: fixture.templateDir, dataDir: fixture.dataDir },
+        }),
+        app.inject({
+          method: 'POST',
+          url: '/api/backups/restore-drill',
+          payload: { templateDir: fixture.templateDir, dataDir: fixture.dataDir },
+        }),
+      ]);
+      assert.deepEqual([drill1.statusCode, drill2.statusCode].sort(), [200, 409]);
+      const okDrill = drill1.statusCode === 200 ? drill1 : drill2;
+      const conflictDrill = drill1.statusCode === 409 ? drill1 : drill2;
+      assert.equal(conflictDrill.json().errorCode, 'RESTORE_DRILL_ALREADY_RUNNING');
+      const drillJson = okDrill.json();
+      assert.equal(drillJson.status, 'pass');
+      assert.equal(drillJson.provesSqlRestore, true);
+      assert.equal(drillJson.provesApplicationRecovery, false);
+      assert.ok(drillJson.runId);
 
       // GET /api/runs
       const runsRes = await app.inject({ method: 'GET', url: '/api/runs' });
       assert.equal(runsRes.statusCode, 200);
       const runsJson = runsRes.json();
-      assert.equal(runsJson.runs.length, 3);
+      assert.equal(runsJson.runs.length, 4);
       const diagSummary = runsJson.runs.find((r: { kind: string }) => r.kind === 'diagnostics');
       assert.deepEqual(diagSummary?.containers, { running: 12, total: 12 });
       assert.deepEqual(diagSummary?.diskRoot, { usedPercent: 48 });
+      const restoreSummary = runsJson.runs.find((r: { kind: string }) => r.kind === 'restore_drill');
+      assert.equal(restoreSummary?.id, drillJson.runId);
 
       // GET /api/runs/:id
       const runDetailRes = await app.inject({

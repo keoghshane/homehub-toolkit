@@ -5,5 +5,7 @@ export * from './preflight.js';
 export * from './health-parser.js';
 export * from './health.js';
 export * from './backup.js';
+export * from './backup-coverage.js';
+export * from './restore-drill.js';
 export * from './db.js';
 export { runCli } from './cli.js';

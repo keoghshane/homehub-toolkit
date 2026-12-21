@@ -19,7 +19,7 @@ export interface DiskRootSummary {
 
 export type CheckStatus = 'pass' | 'warn' | 'fail' | 'skip';
 export type RunStatus = 'pass' | 'warn' | 'fail';
-export type RunKind = 'preflight' | 'diagnostics' | 'backup_inspect';
+export type RunKind = 'preflight' | 'diagnostics' | 'backup_inspect' | 'restore_drill';
 
 export type EnvTier = 'required' | 'optional' | 'feature-dependent' | 'derived';
 export type EnvTierBucket = EnvTier | 'unclassified';
@@ -38,6 +38,7 @@ export interface HealthResponse {
   compatibleTemplateVersion: string;
   bindHost: string;
   diagnosticsRunning: boolean;
+  restoreDrillRunning?: boolean;
   uiServed?: boolean;
 }
 
@@ -148,6 +149,32 @@ export interface BackupTargetReport {
   errorCode: string | null;
 }
 
+export interface LocalBackupCoverageSummary {
+  configured: boolean;
+  repoCount: number;
+  snapshotCount: number;
+  latestSnapshotAt: string | null;
+  ageHours: number | null;
+  status: CheckStatus;
+  errorCode: string | null;
+}
+
+export interface OffsiteBackupCoverageSummary {
+  configured: boolean;
+  configPresent: boolean;
+  repoCount: number;
+  activePlanCount: number;
+  schemes: string[];
+  remoteProbed: false;
+  status: CheckStatus;
+  errorCode: string | null;
+}
+
+export interface BackupCoverageSummary {
+  local: LocalBackupCoverageSummary;
+  offsite: OffsiteBackupCoverageSummary;
+}
+
 export interface BackupInspectResponse {
   runId: string;
   kind: 'backup_inspect';
@@ -162,6 +189,44 @@ export interface BackupInspectResponse {
   finishedAt: string;
   durationMs: number;
   targets: BackupTargetReport[];
+  coverage?: BackupCoverageSummary;
+  checks: NormalizedCheck[];
+}
+
+export interface RestoreDrillRequest {
+  templateDir: string;
+  dataDir?: string;
+  timeoutMs?: number;
+}
+
+export interface RestoreDrillTargetReport {
+  target: 'immich' | 'paperless';
+  pattern: string;
+  latestFile: string | null;
+  image: string;
+  isClusterDump: boolean;
+  archiveStatus: CheckStatus;
+  sqlRestoreStatus: CheckStatus;
+  tableCount: number | null;
+  durationMs: number;
+  status: CheckStatus;
+  errorCode: string | null;
+}
+
+export interface RestoreDrillResponse {
+  runId: string;
+  kind: 'restore_drill';
+  templateVersion: string;
+  templateCommit: string;
+  validationLevel: string;
+  validationScope: string;
+  provesSqlRestore: boolean;
+  provesApplicationRecovery: boolean;
+  status: RunStatus;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  targets: RestoreDrillTargetReport[];
   checks: NormalizedCheck[];
 }
 

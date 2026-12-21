@@ -23,7 +23,13 @@ describe('backup.ts (Levels 1 & 2 archive inspector)', () => {
       assert.equal(result.validationLevel, BACKUP_VALIDATION_LEVEL);
       assert.equal(result.provesApplicationRecovery, false);
       assert.match(result.validationScope, /Archive validation ONLY/i);
-      assert.match(result.validationScope, /Levels 3-4/i);
+      assert.match(result.validationScope, /Level 3/i);
+      assert.match(result.validationScope, /Level 4/i);
+      assert.equal(result.coverage.local.status, 'skip');
+      assert.equal(result.coverage.local.errorCode, 'LOCAL_BACKUP_NOT_CONFIGURED');
+      assert.equal(result.coverage.offsite.status, 'skip');
+      assert.equal(result.coverage.offsite.errorCode, 'OFFSITE_BACKUP_NOT_CONFIGURED');
+      assert.equal(result.coverage.offsite.remoteProbed, false);
 
       const immich = result.targets.find((t) => t.target === 'immich');
       const paperless = result.targets.find((t) => t.target === 'paperless');
