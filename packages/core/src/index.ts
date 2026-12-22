@@ -7,5 +7,7 @@ export * from './health.js';
 export * from './backup.js';
 export * from './backup-coverage.js';
 export * from './restore-drill.js';
+export * from './photo-migration.js';
+export * from './budget-assistant.js';
 export * from './db.js';
 export { runCli } from './cli.js';

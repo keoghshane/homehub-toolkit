@@ -16,6 +16,10 @@ function formatRunKindTitle(kind: RunKind): string {
       return 'Backup L1/L2';
     case 'restore_drill':
       return 'Recovery test';
+    case 'photo_migration':
+      return 'Photo migration';
+    case 'budget_check':
+      return 'Budget check';
     case 'preflight':
       return 'Preflight';
   }
@@ -29,6 +33,10 @@ function getRunIcon(kind: RunKind) {
       return <DatabaseIcon size={16} />;
     case 'restore_drill':
       return <RotateCcwIcon size={16} />;
+    case 'photo_migration':
+      return <ClipboardCheckIcon size={16} />;
+    case 'budget_check':
+      return <ClipboardCheckIcon size={16} />;
     case 'preflight':
       return <ClipboardCheckIcon size={16} />;
   }
@@ -126,6 +134,8 @@ export function RunsPanel({ refreshToken }: { refreshToken: number }) {
                 <option value="diagnostics">Diagnostics</option>
                 <option value="backup_inspect">Backup L1/L2</option>
                 <option value="restore_drill">Recovery test</option>
+                <option value="photo_migration">Photo migration</option>
+                <option value="budget_check">Budget check</option>
               </select>
 
               <select

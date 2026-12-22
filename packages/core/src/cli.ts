@@ -1,8 +1,15 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { inspectBackups } from './backup.js';
+import { STANDARD_BUDGET_MODEL, analyzeBudgetCsv, parseMoneyToCents } from './budget-assistant.js';
 import { DEFAULT_DB_PATH, RunLogDb } from './db.js';
 import { DiagnosticsOverlapError, runDiagnostics } from './health.js';
+import {
+  PhotoMigrationOverlapError,
+  migratePhotoLibrary,
+  scanPhotoLibrary,
+  type PhotoLayout,
+} from './photo-migration.js';
 import { runPreflight } from './preflight.js';
 import { RestoreDrillOverlapError, runRestoreDrill } from './restore-drill.js';
 import type { Profile } from './types.js';
@@ -16,6 +23,10 @@ function printUsage(): void {
     '  diagnostics     --template <path> [--vm] [--timeout-ms <ms>] [--db <path>]',
     '  backup-inspect  --template <path> [--data-dir <path>] [--local-repos-dir <path>] [--backrest-config <path>] [--max-age-hours <h>] [--db <path>]',
     '  restore-drill   --template <path> [--data-dir <path>] [--timeout-ms <ms>] [--db <path>]',
+    '  photo-scan      --source <path> [--no-hash] [--db <path>]',
+    '  photo-migrate   --source <path> --dest <path> [--layout preserve|by-year-month] [--db <path>]',
+    '  budget-model',
+    '  budget-analyze  --csv <path> [--starting-balance <amount>] [--expected-ending <amount>] [--db <path>]',
   ].join('\n');
   process.stderr.write(`${usage}\n`);
 }
@@ -51,6 +62,13 @@ export async function runCli(argv: readonly string[]): Promise<number> {
         'max-age-hours': { type: 'string' },
         'local-repos-dir': { type: 'string' },
         'backrest-config': { type: 'string' },
+        source: { type: 'string' },
+        dest: { type: 'string' },
+        layout: { type: 'string' },
+        'no-hash': { type: 'boolean', default: false },
+        csv: { type: 'string' },
+        'starting-balance': { type: 'string' },
+        'expected-ending': { type: 'string' },
       },
       strict: true,
       allowPositionals: false,
@@ -60,11 +78,9 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     return 2;
   }
 
-  const templateDir = parsed.values.template;
-  if (!templateDir || templateDir.trim().length === 0) {
-    process.stderr.write('Error: --template <path> is required\n');
-    printUsage();
-    return 2;
+  if (command === 'budget-model') {
+    process.stdout.write(`${JSON.stringify(STANDARD_BUDGET_MODEL, null, 2)}\n`);
+    return 0;
   }
 
   const dbPath = parsed.values.db ?? process.env.TOOLKIT_DB_PATH ?? DEFAULT_DB_PATH;
@@ -72,6 +88,100 @@ export async function runCli(argv: readonly string[]): Promise<number> {
 
   const db = new RunLogDb(dbPath);
   try {
+    if (command === 'photo-scan') {
+      const sourceDir = parsed.values.source?.trim();
+      if (!sourceDir) {
+        process.stderr.write('Error: --source <path> is required\n');
+        printUsage();
+        return 2;
+      }
+      const result = await scanPhotoLibrary({
+        sourceDir,
+        computeHashes: !parsed.values['no-hash'],
+      });
+      const recorded = db.recordRun({
+        kind: result.kind,
+        templateVersion: 'local',
+        templateCommit: 'unknown',
+        profile: 'hardware',
+        status: result.status,
+        startedAt: result.startedAt,
+        finishedAt: result.finishedAt,
+        durationMs: result.durationMs,
+        checks: result.checks,
+      });
+      process.stdout.write(`${JSON.stringify({ runId: recorded.id, ...result }, null, 2)}\n`);
+      return result.status === 'fail' ? 1 : 0;
+    }
+
+    if (command === 'photo-migrate') {
+      const sourceDir = parsed.values.source?.trim();
+      const destDir = parsed.values.dest?.trim();
+      if (!sourceDir || !destDir) {
+        process.stderr.write('Error: --source <path> and --dest <path> are required\n');
+        printUsage();
+        return 2;
+      }
+      const rawLayout = parsed.values.layout?.trim();
+      const layout: PhotoLayout = rawLayout === 'by-year-month' ? 'by-year-month' : 'preserve';
+      const result = await migratePhotoLibrary({ sourceDir, destDir, layout });
+      const recorded = db.recordRun({
+        kind: result.kind,
+        templateVersion: 'local',
+        templateCommit: 'unknown',
+        profile: 'hardware',
+        status: result.status,
+        startedAt: result.startedAt,
+        finishedAt: result.finishedAt,
+        durationMs: result.durationMs,
+        checks: result.checks,
+      });
+      process.stdout.write(`${JSON.stringify({ runId: recorded.id, ...result }, null, 2)}\n`);
+      return result.status === 'fail' ? 1 : 0;
+    }
+
+    if (command === 'budget-analyze') {
+      const csvPath = parsed.values.csv?.trim();
+      if (!csvPath) {
+        process.stderr.write('Error: --csv <path> is required\n');
+        printUsage();
+        return 2;
+      }
+      const startingBalanceCents =
+        parsed.values['starting-balance'] !== undefined
+          ? parseMoneyToCents(parsed.values['starting-balance'])
+          : null;
+      const expectedEndingBalanceCents =
+        parsed.values['expected-ending'] !== undefined
+          ? parseMoneyToCents(parsed.values['expected-ending'])
+          : null;
+      const result = await analyzeBudgetCsv({
+        csvPath,
+        startingBalanceCents,
+        expectedEndingBalanceCents,
+      });
+      const recorded = db.recordRun({
+        kind: result.kind,
+        templateVersion: 'local',
+        templateCommit: 'unknown',
+        profile: 'hardware',
+        status: result.status,
+        startedAt: result.startedAt,
+        finishedAt: result.finishedAt,
+        durationMs: result.durationMs,
+        checks: result.checks,
+      });
+      process.stdout.write(`${JSON.stringify({ runId: recorded.id, ...result }, null, 2)}\n`);
+      return result.status === 'fail' ? 1 : 0;
+    }
+
+    const templateDir = parsed.values.template;
+    if (!templateDir || templateDir.trim().length === 0) {
+      process.stderr.write('Error: --template <path> is required\n');
+      printUsage();
+      return 2;
+    }
+
     if (command === 'preflight') {
       const result = await runPreflight({
         templateDir,
@@ -167,7 +277,11 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     printUsage();
     return 2;
   } catch (err: unknown) {
-    if (err instanceof DiagnosticsOverlapError || err instanceof RestoreDrillOverlapError) {
+    if (
+      err instanceof DiagnosticsOverlapError ||
+      err instanceof RestoreDrillOverlapError ||
+      err instanceof PhotoMigrationOverlapError
+    ) {
       process.stdout.write(`${JSON.stringify({ errorCode: err.errorCode })}\n`);
       return 1;
     }

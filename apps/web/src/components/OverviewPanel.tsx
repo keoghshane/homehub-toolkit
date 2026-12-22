@@ -22,7 +22,15 @@ import {
 } from './Icons';
 import { StatusPill, type PillVariant } from './StatusPill';
 
-export type NavSection = 'overview' | 'deployment' | 'backups' | 'diagnostics' | 'runs' | 'settings';
+export type NavSection =
+  | 'overview'
+  | 'deployment'
+  | 'backups'
+  | 'diagnostics'
+  | 'runs'
+  | 'photos'
+  | 'budget'
+  | 'settings';
 
 export interface BatchStepError {
   step: string;
@@ -77,6 +85,16 @@ function getRecentCheckMeta(run: RunSummary): {
         title: 'Recovery test',
         subtitle: 'Ephemeral SQL restore drill',
       };
+    case 'photo_migration':
+      return {
+        title: 'Photo migration',
+        subtitle: 'Library scan or copy with SHA-256 parity check',
+      };
+    case 'budget_check':
+      return {
+        title: 'Budget check',
+        subtitle: 'Offline CSV statement analysis and reconciliation',
+      };
     case 'preflight':
       return {
         title: 'Preflight',
@@ -93,6 +111,10 @@ function getRecentCheckIcon(kind: RunSummary['kind']) {
       return <DatabaseIcon size={17} />;
     case 'restore_drill':
       return <RotateCcwIcon size={17} />;
+    case 'photo_migration':
+      return <ImageIcon size={17} />;
+    case 'budget_check':
+      return <BarChart3Icon size={17} />;
     case 'preflight':
       return <ClipboardCheckIcon size={17} />;
   }
@@ -952,11 +974,13 @@ export function OverviewPanel({
                 <div>
                   <div className="status-row-title">Photo migration</div>
                   <div className="status-row-desc">
-                    Privately import existing photo libraries, preserve originals and verify transfers.
+                    Privately scan and copy photo libraries, preserve originals and check transfer integrity.
                   </div>
                 </div>
               </div>
-              <StatusPill status="neutral" label="Coming later" icon="none" />
+              <button type="button" className="quiet-link" onClick={() => onNavigate('photos')}>
+                Open →
+              </button>
             </div>
 
             <div className="status-row">
@@ -967,11 +991,13 @@ export function OverviewPanel({
                 <div>
                   <div className="status-row-title">Budget assistant</div>
                   <div className="status-row-desc">
-                    Initialize the standard budget model, import transactions and guide account reconciliation.
+                    Preview the standard budget model, analyze CSV statements and check account reconciliation.
                   </div>
                 </div>
               </div>
-              <StatusPill status="neutral" label="Coming later" icon="none" />
+              <button type="button" className="quiet-link" onClick={() => onNavigate('budget')}>
+                Open →
+              </button>
             </div>
           </div>
         </article>

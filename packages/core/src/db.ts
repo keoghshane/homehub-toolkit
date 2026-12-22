@@ -81,6 +81,8 @@ const VALID_KINDS: ReadonlySet<RunKind> = new Set([
   'diagnostics',
   'backup_inspect',
   'restore_drill',
+  'photo_migration',
+  'budget_check',
 ]);
 const VALID_PROFILES: ReadonlySet<Profile> = new Set(['hardware', 'vm']);
 const VALID_RUN_STATUSES: ReadonlySet<RunStatus> = new Set(['pass', 'warn', 'fail']);

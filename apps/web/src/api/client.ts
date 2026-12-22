@@ -53,6 +53,14 @@ export function describeApiError(err: unknown): { title: string; detail: string;
         isUnreachable: false,
       };
     }
+    if (err.errorCode === 'PHOTO_MIGRATION_ALREADY_RUNNING') {
+      return {
+        title: 'Photo migration already in progress (409)',
+        detail: 'Overlap lock is active. Wait for the current photo copy to finish before starting another.',
+        errorCode: err.errorCode,
+        isUnreachable: false,
+      };
+    }
     return {
       title: `Request failed (${err.status ?? 'error'})`,
       detail: err.message,
@@ -216,4 +224,55 @@ export function fetchRuns(limit = 50, offset = 0): Promise<RunsListResponse> {
 
 export function fetchRunById(id: string): Promise<RunDetail> {
   return requestJson<RunDetail>(`/api/runs/${encodeURIComponent(id)}`);
+}
+
+export function runPhotoScan(req: { sourceDir: string; computeHashes?: boolean }): Promise<import('./types').PhotoScanResponse> {
+  return requestJson('/api/tools/photos/scan', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      sourceDir: req.sourceDir.trim(),
+      computeHashes: req.computeHashes !== false,
+    }),
+  });
+}
+
+export function runPhotoMigrate(req: {
+  sourceDir: string;
+  destDir: string;
+  layout?: import('./types').PhotoLayout;
+}): Promise<import('./types').PhotoMigrateResponse> {
+  return requestJson('/api/tools/photos/migrate', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      sourceDir: req.sourceDir.trim(),
+      destDir: req.destDir.trim(),
+      ...(req.layout ? { layout: req.layout } : {}),
+    }),
+  });
+}
+
+export function fetchBudgetModel(): Promise<import('./types').BudgetModelBlueprint> {
+  return requestJson('/api/tools/budget/model');
+}
+
+export function runBudgetAnalyze(req: {
+  csvPath?: string;
+  csvText?: string;
+  startingBalanceCents?: number | null;
+  expectedEndingBalanceCents?: number | null;
+}): Promise<import('./types').BudgetAnalyzeResponse> {
+  return requestJson('/api/tools/budget/analyze', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      ...(cleanOptionalString(req.csvPath) ? { csvPath: cleanOptionalString(req.csvPath) } : {}),
+      ...(req.csvText ? { csvText: req.csvText } : {}),
+      ...(typeof req.startingBalanceCents === 'number' ? { startingBalanceCents: req.startingBalanceCents } : {}),
+      ...(typeof req.expectedEndingBalanceCents === 'number'
+        ? { expectedEndingBalanceCents: req.expectedEndingBalanceCents }
+        : {}),
+    }),
+  });
 }

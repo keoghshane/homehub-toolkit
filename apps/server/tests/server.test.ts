@@ -347,4 +347,66 @@ describe('Fastify server API and loopback binding', () => {
       rmSync(rootDir, { recursive: true, force: true });
     }
   });
+
+  it('serves photo migration and budget assistant tool endpoints with overlap locking and zero raw leakage', async () => {
+    const rootDir = mkdtempSync(path.join(os.tmpdir(), 'homehub-tools-test-'));
+    const photoSrc = path.join(rootDir, 'src-photos');
+    const photoDst = path.join(rootDir, 'dst-photos');
+    const dbPath = path.join(rootDir, 'toolkit.db');
+    mkdirSync(photoSrc, { recursive: true });
+    writeFileSync(path.join(photoSrc, 'family_private_shot.jpg'), Buffer.from('IMG_BYTES_12345'));
+
+    const { app, photoLock } = buildServer({ dbPath, webDistDir: null });
+    try {
+      const scanRes = await app.inject({
+        method: 'POST',
+        url: '/api/tools/photos/scan',
+        payload: { sourceDir: photoSrc, computeHashes: true },
+      });
+      assert.equal(scanRes.statusCode, 200);
+      assert.equal(scanRes.json().mediaFiles, 1);
+      assert.equal(scanRes.body.includes('family_private_shot'), false);
+
+      photoLock.tryAcquire();
+      const lockedRes = await app.inject({
+        method: 'POST',
+        url: '/api/tools/photos/migrate',
+        payload: { sourceDir: photoSrc, destDir: photoDst, layout: 'preserve' },
+      });
+      assert.equal(lockedRes.statusCode, 409);
+      assert.equal(lockedRes.json().errorCode, 'PHOTO_MIGRATION_ALREADY_RUNNING');
+      photoLock.release();
+
+      const migrateRes = await app.inject({
+        method: 'POST',
+        url: '/api/tools/photos/migrate',
+        payload: { sourceDir: photoSrc, destDir: photoDst, layout: 'preserve' },
+      });
+      assert.equal(migrateRes.statusCode, 200);
+      assert.equal(migrateRes.json().copiedFiles, 1);
+      assert.equal(migrateRes.json().originalsPreserved, true);
+
+      const modelRes = await app.inject({ method: 'GET', url: '/api/tools/budget/model' });
+      assert.equal(modelRes.statusCode, 200);
+      assert.ok(Array.isArray(modelRes.json().groups));
+
+      const privateMemo = 'PRIVATE_ACCOUNT_MEMO_112233';
+      const analyzeRes = await app.inject({
+        method: 'POST',
+        url: '/api/tools/budget/analyze',
+        payload: {
+          csvText: `Date,Description,Amount\n2026-12-01,"${privateMemo}",-42.00\n2026-12-02,"Employer Payroll",1000.00`,
+          startingBalanceCents: 10000,
+          expectedEndingBalanceCents: 105800,
+        },
+      });
+      assert.equal(analyzeRes.statusCode, 200);
+      assert.equal(analyzeRes.json().transactionCount, 2);
+      assert.equal(analyzeRes.json().reconciliation.status, 'balanced');
+      assert.equal(analyzeRes.body.includes(privateMemo), false);
+    } finally {
+      await app.close();
+      rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
 });

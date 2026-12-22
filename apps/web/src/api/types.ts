@@ -19,7 +19,13 @@ export interface DiskRootSummary {
 
 export type CheckStatus = 'pass' | 'warn' | 'fail' | 'skip';
 export type RunStatus = 'pass' | 'warn' | 'fail';
-export type RunKind = 'preflight' | 'diagnostics' | 'backup_inspect' | 'restore_drill';
+export type RunKind =
+  | 'preflight'
+  | 'diagnostics'
+  | 'backup_inspect'
+  | 'restore_drill'
+  | 'photo_migration'
+  | 'budget_check';
 
 export type EnvTier = 'required' | 'optional' | 'feature-dependent' | 'derived';
 export type EnvTierBucket = EnvTier | 'unclassified';
@@ -39,6 +45,7 @@ export interface HealthResponse {
   bindHost: string;
   diagnosticsRunning: boolean;
   restoreDrillRunning?: boolean;
+  photoMigrationRunning?: boolean;
   uiServed?: boolean;
 }
 
@@ -255,4 +262,102 @@ export interface RunDetail extends RunSummary {
 
 export interface ApiErrorBody {
   errorCode: string;
+}
+
+export type PhotoLayout = 'preserve' | 'by-year-month';
+
+export interface PhotoExtensionCount {
+  ext: string;
+  count: number;
+  bytes: number;
+}
+
+export interface PhotoScanResponse {
+  runId: string;
+  kind: 'photo_migration';
+  mode: 'scan';
+  originalsPreserved: true;
+  totalFilesScanned: number;
+  mediaFiles: number;
+  ignoredFiles: number;
+  unreadableFiles: number;
+  totalBytes: number;
+  duplicateGroups: number;
+  duplicateFiles: number;
+  extensionBreakdown: PhotoExtensionCount[];
+  truncated: boolean;
+  status: RunStatus;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  checks: NormalizedCheck[];
+}
+
+export interface PhotoMigrateResponse {
+  runId: string;
+  kind: 'photo_migration';
+  mode: 'migrate';
+  layout: PhotoLayout;
+  originalsPreserved: true;
+  totalMediaFiles: number;
+  copiedFiles: number;
+  alreadyPresentFiles: number;
+  conflictFiles: number;
+  failedFiles: number;
+  copiedBytes: number;
+  integrityMismatchFiles: number;
+  truncated: boolean;
+  status: RunStatus;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  checks: NormalizedCheck[];
+}
+
+export interface BudgetCategoryGroup {
+  name: string;
+  type: 'income' | 'expense' | 'savings';
+  categories: string[];
+}
+
+export interface BudgetModelBlueprint {
+  modelVersion: string;
+  currency: string;
+  description: string;
+  groups: BudgetCategoryGroup[];
+}
+
+export interface BudgetCategoryTotal {
+  category: string;
+  count: number;
+  inflowCents: number;
+  outflowCents: number;
+  netCents: number;
+}
+
+export interface BudgetAnalyzeResponse {
+  runId: string;
+  kind: 'budget_check';
+  transactionCount: number;
+  skippedRows: number;
+  duplicateRows: number;
+  uncategorizedRows: number;
+  dateFrom: string | null;
+  dateTo: string | null;
+  totalInflowCents: number;
+  totalOutflowCents: number;
+  netCents: number;
+  categories: BudgetCategoryTotal[];
+  reconciliation: {
+    status: 'balanced' | 'mismatch' | 'not_checked';
+    startingBalanceCents: number | null;
+    expectedEndingBalanceCents: number | null;
+    computedEndingBalanceCents: number | null;
+    differenceCents: number | null;
+  };
+  status: RunStatus;
+  startedAt: string;
+  finishedAt: string;
+  durationMs: number;
+  checks: NormalizedCheck[];
 }
