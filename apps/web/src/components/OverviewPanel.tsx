@@ -72,6 +72,11 @@ function getRecentCheckMeta(run: RunSummary): {
         title: 'Database backup integrity',
         subtitle: 'Archive freshness and gzip integrity',
       };
+    case 'restore_drill':
+      return {
+        title: 'Recovery test',
+        subtitle: 'Ephemeral SQL restore drill',
+      };
     case 'preflight':
       return {
         title: 'Preflight',
@@ -86,6 +91,8 @@ function getRecentCheckIcon(kind: RunSummary['kind']) {
       return <ActivityIcon size={17} />;
     case 'backup_inspect':
       return <DatabaseIcon size={17} />;
+    case 'restore_drill':
+      return <RotateCcwIcon size={17} />;
     case 'preflight':
       return <ClipboardCheckIcon size={17} />;
   }
@@ -206,6 +213,7 @@ export function OverviewPanel({
   runsLoading,
   latestPreflight,
   latestBackup,
+  latestRestoreDrill,
   batchRunning,
   batchProgress,
   batchErrors,
@@ -220,6 +228,7 @@ export function OverviewPanel({
   runsLoading: boolean;
   latestPreflight: RunDetail | null;
   latestBackup: RunDetail | null;
+  latestRestoreDrill: RunDetail | null;
   batchRunning: boolean;
   batchProgress: string | null;
   batchErrors: BatchStepError[];
@@ -235,6 +244,7 @@ export function OverviewPanel({
   const latestPreflightSummary = runs.find((r) => r.kind === 'preflight') ?? null;
   const latestDiag = runs.find((r) => r.kind === 'diagnostics') ?? null;
   const latestBackupSummary = runs.find((r) => r.kind === 'backup_inspect') ?? null;
+  const latestRestoreSummary = runs.find((r) => r.kind === 'restore_drill') ?? null;
 
   // Services KPI
   const servicesKpiValue =
@@ -269,7 +279,7 @@ export function OverviewPanel({
   // Derived Readiness pill
   const anyLatestFailedOrWarn =
     preflightKpi.placeholderCount > 0 ||
-    [latestPreflightSummary, latestDiag, latestBackupSummary].some(
+    [latestPreflightSummary, latestDiag, latestBackupSummary, latestRestoreSummary].some(
       (r) => r !== null && (r.status === 'fail' || r.status === 'warn'),
     );
 
@@ -417,11 +427,109 @@ export function OverviewPanel({
         };
 
   // Data protection rows (plain-English on Overview; zero L1/L2 jargon)
+  const dbDumpChecks = latestBackup
+    ? latestBackup.checks.filter(
+        (c) =>
+          c.check === 'backup.db_dumps_dir' ||
+          c.check.startsWith('backup.immich.') ||
+          c.check.startsWith('backup.paperless.'),
+      )
+    : [];
   const dbBackupRow: { status: PillVariant; label: string } = !latestBackupSummary
     ? { status: 'neutral', label: 'Not checked' }
-    : latestBackupSummary.status === 'pass'
-      ? { status: 'pass', label: 'Passed' }
-      : { status: 'warn', label: 'Needs attention' };
+    : dbDumpChecks.length > 0
+      ? dbDumpChecks.some((c) => c.status === 'fail' || c.status === 'warn')
+        ? { status: 'warn', label: 'Needs attention' }
+        : { status: 'pass', label: 'Passed' }
+      : latestBackupSummary.status === 'pass'
+        ? { status: 'pass', label: 'Passed' }
+        : { status: 'warn', label: 'Needs attention' };
+
+  const localRepoCheck = latestBackup?.checks.find((c) => c.check === 'backup.local.repo');
+  const localSnapCheck = latestBackup?.checks.find((c) => c.check === 'backup.local.snapshots');
+  const localBackupRow: { status: PillVariant; label: string; desc: string } = !latestBackup
+    ? {
+        status: 'neutral',
+        label: 'Not checked',
+        desc: 'Application files and media backup coverage.',
+      }
+    : !localRepoCheck
+      ? {
+          status: 'neutral',
+          label: 'Not checked',
+          desc: 'Application files and media backup coverage.',
+        }
+      : localRepoCheck.status === 'skip'
+        ? {
+            status: 'neutral',
+            label: 'Not configured',
+            desc: 'No local restic backup repository detected.',
+          }
+        : localRepoCheck.status === 'fail' || localSnapCheck?.status === 'fail'
+          ? {
+              status: 'warn',
+              label: 'Needs attention',
+              desc:
+                localSnapCheck?.errorCode === 'BACKUP_STALE'
+                  ? 'Latest local backup snapshot is older than threshold.'
+                  : localSnapCheck?.errorCode === 'LOCAL_BACKUP_NO_SNAPSHOTS'
+                    ? 'Local backup repository has no snapshots yet.'
+                    : 'Local backup repository could not be read.',
+            }
+          : {
+              status: 'pass',
+              label: 'Passed',
+              desc: 'Local restic repository has recent snapshots (metadata only).',
+            };
+
+  const offsiteCheck = latestBackup?.checks.find((c) => c.check === 'backup.offsite.config');
+  const offsiteBackupRow: { status: PillVariant; label: string; desc: string } = !offsiteCheck
+    ? {
+        status: 'neutral',
+        label: 'Not configured',
+        desc: 'A secondary copy stored off this server.',
+      }
+    : offsiteCheck.status === 'pass'
+      ? {
+          status: 'pass',
+          label: 'Configured',
+          desc: 'Offsite repository and schedule configured (remote not probed).',
+        }
+      : offsiteCheck.status === 'warn'
+        ? {
+            status: 'warn',
+            label: 'No schedule',
+            desc: 'Offsite repository found without an active backup schedule.',
+          }
+        : offsiteCheck.status === 'fail'
+          ? {
+              status: 'warn',
+              label: 'Needs attention',
+              desc: 'Backrest configuration could not be read or parsed.',
+            }
+          : {
+              status: 'neutral',
+              label: 'Not configured',
+              desc: 'A secondary copy stored off this server.',
+            };
+
+  const recoveryTestRow: { status: PillVariant; label: string; desc: string } = !latestRestoreDrill
+    ? {
+        status: 'neutral',
+        label: 'Not performed',
+        desc: 'Actual restore drill to confirm recovery works.',
+      }
+    : latestRestoreDrill.status === 'pass'
+      ? {
+          status: 'pass',
+          label: 'SQL restored',
+          desc: 'Ephemeral SQL restore drill passed (not a full app boot test).',
+        }
+      : {
+          status: 'warn',
+          label: 'Needs attention',
+          desc: 'Latest ephemeral SQL restore drill did not pass.',
+        };
 
   const recentRuns = runs.slice(0, 4);
 
@@ -725,12 +833,10 @@ export function OverviewPanel({
                 </span>
                 <div>
                   <div className="status-row-title">Local data backup</div>
-                  <div className="status-row-desc">
-                    Application files and media backup coverage.
-                  </div>
+                  <div className="status-row-desc">{localBackupRow.desc}</div>
                 </div>
               </div>
-              <StatusPill status="neutral" label="Not checked" />
+              <StatusPill status={localBackupRow.status} label={localBackupRow.label} />
             </div>
 
             <div className="status-row">
@@ -740,12 +846,10 @@ export function OverviewPanel({
                 </span>
                 <div>
                   <div className="status-row-title">Encrypted offsite backup</div>
-                  <div className="status-row-desc">
-                    A secondary copy stored off this server.
-                  </div>
+                  <div className="status-row-desc">{offsiteBackupRow.desc}</div>
                 </div>
               </div>
-              <StatusPill status="neutral" label="Not configured" />
+              <StatusPill status={offsiteBackupRow.status} label={offsiteBackupRow.label} />
             </div>
 
             <div className="status-row">
@@ -755,12 +859,10 @@ export function OverviewPanel({
                 </span>
                 <div>
                   <div className="status-row-title">Recovery test</div>
-                  <div className="status-row-desc">
-                    Actual restore drill to confirm recovery works.
-                  </div>
+                  <div className="status-row-desc">{recoveryTestRow.desc}</div>
                 </div>
               </div>
-              <StatusPill status="neutral" label="Not performed" />
+              <StatusPill status={recoveryTestRow.status} label={recoveryTestRow.label} />
             </div>
           </div>
         </article>
@@ -920,7 +1022,21 @@ export function OverviewPanel({
                     <StatusPill status="scope" label="L1_L2_ARCHIVE_ONLY" />
                   </div>
                   <div className="banner-body">
-                    Saved archive checks validate presence, freshness, and gzip integrity only. Levels 3–4 restore drills are future work.
+                    Saved archive checks validate presence, freshness, gzip integrity, and read-only backup coverage metadata only. Run Recovery test for Level 3 ephemeral SQL restore validation.
+                  </div>
+                </div>
+              ) : null}
+
+              {selectedDetail.kind === 'restore_drill' ? (
+                <div className="banner banner-warn">
+                  <div className="banner-header">
+                    <span className="banner-title">
+                      Level 3 Ephemeral SQL Restore Drill Only (Not Full App Recovery)
+                    </span>
+                    <StatusPill status="scope" label="L3_EPHEMERAL_SQL_RESTORE" />
+                  </div>
+                  <div className="banner-body">
+                    Validates restoring database dumps into isolated, network-free tmpfs PostgreSQL containers; booting live application containers (Level 4) is future work.
                   </div>
                 </div>
               ) : null}

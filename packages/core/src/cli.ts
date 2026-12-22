@@ -4,6 +4,7 @@ import { inspectBackups } from './backup.js';
 import { DEFAULT_DB_PATH, RunLogDb } from './db.js';
 import { DiagnosticsOverlapError, runDiagnostics } from './health.js';
 import { runPreflight } from './preflight.js';
+import { RestoreDrillOverlapError, runRestoreDrill } from './restore-drill.js';
 import type { Profile } from './types.js';
 
 function printUsage(): void {
@@ -13,7 +14,8 @@ function printUsage(): void {
     'Commands:',
     '  preflight       --template <path> [--data-dir <path>] [--vm] [--db <path>]',
     '  diagnostics     --template <path> [--vm] [--timeout-ms <ms>] [--db <path>]',
-    '  backup-inspect  --template <path> [--data-dir <path>] [--max-age-hours <h>] [--db <path>]',
+    '  backup-inspect  --template <path> [--data-dir <path>] [--local-repos-dir <path>] [--backrest-config <path>] [--max-age-hours <h>] [--db <path>]',
+    '  restore-drill   --template <path> [--data-dir <path>] [--timeout-ms <ms>] [--db <path>]',
   ].join('\n');
   process.stderr.write(`${usage}\n`);
 }
@@ -47,6 +49,8 @@ export async function runCli(argv: readonly string[]): Promise<number> {
         db: { type: 'string' },
         'timeout-ms': { type: 'string' },
         'max-age-hours': { type: 'string' },
+        'local-repos-dir': { type: 'string' },
+        'backrest-config': { type: 'string' },
       },
       strict: true,
       allowPositionals: false,
@@ -118,7 +122,31 @@ export async function runCli(argv: readonly string[]): Promise<number> {
       const result = await inspectBackups({
         templateDir,
         dataDir: parsed.values['data-dir'],
+        localReposDir: parsed.values['local-repos-dir'],
+        backrestConfigPath: parsed.values['backrest-config'],
         maxAgeHours,
+      });
+      const recorded = db.recordRun({
+        kind: result.kind,
+        templateVersion: result.templateVersion,
+        templateCommit: result.templateCommit,
+        profile: 'hardware',
+        status: result.status,
+        startedAt: result.startedAt,
+        finishedAt: result.finishedAt,
+        durationMs: result.durationMs,
+        checks: result.checks,
+      });
+      process.stdout.write(`${JSON.stringify({ runId: recorded.id, ...result }, null, 2)}\n`);
+      return result.status === 'fail' ? 1 : 0;
+    }
+
+    if (command === 'restore-drill') {
+      const timeoutMs = parsePositiveNumber(parsed.values['timeout-ms'], '--timeout-ms');
+      const result = await runRestoreDrill({
+        templateDir,
+        dataDir: parsed.values['data-dir'],
+        timeoutMs,
       });
       const recorded = db.recordRun({
         kind: result.kind,
@@ -139,7 +167,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     printUsage();
     return 2;
   } catch (err: unknown) {
-    if (err instanceof DiagnosticsOverlapError) {
+    if (err instanceof DiagnosticsOverlapError || err instanceof RestoreDrillOverlapError) {
       process.stdout.write(`${JSON.stringify({ errorCode: err.errorCode })}\n`);
       return 1;
     }

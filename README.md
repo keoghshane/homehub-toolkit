@@ -83,14 +83,18 @@ node packages/core/dist/cli.js preflight --template /srv/hub/client-hub-template
 # Dry-run diagnostics
 node packages/core/dist/cli.js diagnostics --template /srv/hub/client-hub-template [--vm]
 
-# L1/L2 database backup archive inspection
-node packages/core/dist/cli.js backup-inspect --template /srv/hub/client-hub-template [--data-dir /srv/hub/data]
+# L1/L2 database backup archive inspection + read-only local/offsite coverage metadata
+node packages/core/dist/cli.js backup-inspect --template /srv/hub/client-hub-template [--data-dir /srv/hub/data] [--local-repos-dir <path>] [--backrest-config <path>]
+
+# Level 3 ephemeral SQL restore drill (isolated network-free tmpfs Postgres container)
+node packages/core/dist/cli.js restore-drill --template /srv/hub/client-hub-template [--data-dir /srv/hub/data] [--timeout-ms <ms>]
 ```
 
 ## API Endpoints (`127.0.0.1:4310`)
 
-- `GET /api/health` — service status, toolkit version, pinned template version, bind host, diagnostics lock state
+- `GET /api/health` — service status, toolkit version, pinned template version, bind host, diagnostics/restore lock states, `uiServed`
 - `POST /api/preflight` — template, git tag/commit, 4-tier `.env` schema, `db-dumps` ownership, and VM profile check
 - `POST /api/diagnostics/run` — single-lock `scripts/healthcheck.sh --dry-run` (plus `--skip-smart` for `vm`) with normalized checks and safe numeric metrics (`containers`, `diskRoot`)
-- `POST /api/backups/inspect` — L1/L2 archive inspection for latest `immich-postgres-*.sql.gz` and `paperless-db-*.sql.gz`
+- `POST /api/backups/inspect` — L1/L2 archive inspection for latest `immich-postgres-*.sql.gz` and `paperless-db-*.sql.gz`, plus read-only local restic and Backrest offsite metadata (`remoteProbed: false`)
+- `POST /api/backups/restore-drill` — single-lock Level 3 ephemeral SQL restore drill into isolated, network-free tmpfs PostgreSQL containers (`provesSqlRestore`, `provesApplicationRecovery: false`)
 - `GET /api/runs` & `GET /api/runs/:id` — paginated SQLite run log (`./data/toolkit.db`)

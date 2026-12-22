@@ -7,6 +7,8 @@ import type {
   HealthResponse,
   PreflightRequest,
   PreflightResponse,
+  RestoreDrillRequest,
+  RestoreDrillResponse,
   RunDetail,
   RunsListResponse,
 } from './types';
@@ -39,6 +41,14 @@ export function describeApiError(err: unknown): { title: string; detail: string;
       return {
         title: 'Diagnostics run already in progress (409)',
         detail: 'Overlap lock is active. Wait for the current diagnostics run to finish before starting another.',
+        errorCode: err.errorCode,
+        isUnreachable: false,
+      };
+    }
+    if (err.errorCode === 'RESTORE_DRILL_ALREADY_RUNNING') {
+      return {
+        title: 'Recovery drill already in progress (409)',
+        detail: 'Overlap lock is active. Wait for the current Level 3 restore drill to finish before starting another.',
         errorCode: err.errorCode,
         isUnreachable: false,
       };
@@ -175,6 +185,21 @@ export function runBackupInspect(req: BackupInspectRequest): Promise<BackupInspe
   };
 
   return requestJson<BackupInspectResponse>('/api/backups/inspect', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+}
+
+export function runRestoreDrill(req: RestoreDrillRequest): Promise<RestoreDrillResponse> {
+  const timeoutMs = cleanOptionalPositiveNumber(req.timeoutMs);
+  const payload: RestoreDrillRequest = {
+    templateDir: req.templateDir.trim(),
+    ...(cleanOptionalString(req.dataDir) ? { dataDir: cleanOptionalString(req.dataDir) } : {}),
+    ...(timeoutMs !== undefined ? { timeoutMs: Math.round(timeoutMs) } : {}),
+  };
+
+  return requestJson<RestoreDrillResponse>('/api/backups/restore-drill', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(payload),

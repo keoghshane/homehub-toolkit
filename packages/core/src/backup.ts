@@ -2,6 +2,10 @@ import { execFile } from 'node:child_process';
 import { access, constants, readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import {
+  inspectBackupsCoverage,
+  type BackupCoverageSummary,
+} from './backup-coverage.js';
 import { parseEnvFile } from './env.js';
 import { readTemplateGitInfo } from './git.js';
 import {
@@ -22,7 +26,7 @@ const DEFAULT_GZIP_TIMEOUT_MS = 15_000;
 
 export const BACKUP_VALIDATION_LEVEL = 'L1_L2_ARCHIVE_ONLY' as const;
 export const BACKUP_VALIDATION_SCOPE =
-  'Archive validation ONLY (Level 1 presence/size/freshness + Level 2 gzip integrity). Does NOT prove SQL validity or application recovery (Levels 3-4 are future work).' as const;
+  'Archive validation ONLY (Level 1 presence/size/freshness + Level 2 gzip integrity). Does NOT prove SQL validity or application recovery (run Recovery test for Level 3 ephemeral SQL restore drill; Level 4 full app recovery is future work).' as const;
 
 export interface BackupTargetSpec {
   id: 'immich' | 'paperless';
@@ -47,6 +51,8 @@ export interface BackupInspectOptions {
   templateDir: string;
   dataDir?: string;
   envFile?: string;
+  localReposDir?: string;
+  backrestConfigPath?: string;
   maxAgeHours?: number;
   minSizeBytes?: number;
   gzipTimeoutMs?: number;
@@ -79,6 +85,7 @@ export interface BackupInspectResult {
   finishedAt: string;
   durationMs: number;
   targets: BackupTargetReport[];
+  coverage: BackupCoverageSummary;
   checks: NormalizedCheck[];
 }
 
@@ -89,21 +96,33 @@ interface CandidateFile {
   mtimeMs: number;
 }
 
-async function resolveEffectiveDataDir(options: BackupInspectOptions, resolvedTemplateDir: string): Promise<string> {
-  if (options.dataDir && options.dataDir.trim().length > 0) {
-    return path.resolve(options.dataDir);
-  }
+async function resolveEffectivePaths(
+  options: BackupInspectOptions,
+  resolvedTemplateDir: string,
+): Promise<{ effectiveDataDir: string; envLocalReposDir?: string }> {
+  let effectiveDataDir = DEFAULT_HUB_DATA_DIR;
+  let envLocalReposDir: string | undefined;
+
   const envPath = options.envFile ? path.resolve(options.envFile) : path.join(resolvedTemplateDir, '.env');
   try {
     const parsed = await parseEnvFile(envPath);
-    const fromEnv = parsed.values.get('HUB_DATA_DIR')?.value.trim();
-    if (fromEnv && fromEnv.length > 0) {
-      return path.resolve(fromEnv);
+    const dataFromEnv = parsed.values.get('HUB_DATA_DIR')?.value.trim();
+    if (dataFromEnv && dataFromEnv.length > 0) {
+      effectiveDataDir = path.resolve(dataFromEnv);
+    }
+    const reposFromEnv = parsed.values.get('BACKREST_LOCAL_REPOS_DIR')?.value.trim();
+    if (reposFromEnv && reposFromEnv.length > 0) {
+      envLocalReposDir = reposFromEnv;
     }
   } catch {
-    // Fall back to default data directory if .env is unreadable
+    // Fall back to defaults if .env is unreadable
   }
-  return DEFAULT_HUB_DATA_DIR;
+
+  if (options.dataDir && options.dataDir.trim().length > 0) {
+    effectiveDataDir = path.resolve(options.dataDir);
+  }
+
+  return { effectiveDataDir, envLocalReposDir };
 }
 
 export type GzipErrorCode =
@@ -191,7 +210,7 @@ export async function inspectBackups(options: BackupInspectOptions): Promise<Bac
 
   const resolvedTemplateDir = path.resolve(options.templateDir);
   const gitInfo = await readTemplateGitInfo(resolvedTemplateDir);
-  const effectiveDataDir = await resolveEffectiveDataDir(options, resolvedTemplateDir);
+  const { effectiveDataDir, envLocalReposDir } = await resolveEffectivePaths(options, resolvedTemplateDir);
   const dbDumpsDir = path.join(effectiveDataDir, 'db-dumps');
 
   const checks: NormalizedCheck[] = [];
@@ -407,6 +426,16 @@ export async function inspectBackups(options: BackupInspectOptions): Promise<Bac
     });
   }
 
+  const coverageResult = await inspectBackupsCoverage({
+    effectiveDataDir,
+    localReposDir: options.localReposDir,
+    backrestConfigPath: options.backrestConfigPath,
+    envLocalReposDir,
+    maxAgeHours,
+    nowMs,
+  });
+  checks.push(...coverageResult.checks);
+
   const finishedAtDate = new Date();
   return {
     kind: 'backup_inspect',
@@ -421,6 +450,7 @@ export async function inspectBackups(options: BackupInspectOptions): Promise<Bac
     finishedAt: finishedAtDate.toISOString(),
     durationMs: Math.max(0, finishedAtDate.getTime() - startMs),
     targets,
+    coverage: coverageResult.coverage,
     checks,
   };
 }

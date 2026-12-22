@@ -39,10 +39,12 @@ Note: `MEALIE_DB_PASSWORD` does **not** exist in `client-hub-template` (Mealie u
 - Diagnostics responses and SQLite run summaries expose only normalized checks plus two secret-free numeric summaries parsed safely from dry-run output (`containers: { running, total } | null` and `diskRoot: { usedPercent } | null`).
 - Raw subprocess output is never persisted or returned by the CLI, API, or SQLite run log.
 
-### 4. Backup Inspector Scope
+### 4. Backup Inspector & Recovery Drill Scope
 - **Level 1**: Presence, non-zero size, and freshness of latest `immich-postgres-*.sql.gz` and `paperless-db-*.sql.gz`.
 - **Level 2**: Archive integrity via `gzip -t` with bounded timeout (distinguishing `ARCHIVE_UNREADABLE` on `EACCES`/`Permission denied` from `ARCHIVE_CORRUPT`).
-- **Explicit Limitation**: Levels 1 & 2 validate archive existence and gzip integrity ONLY. They do **not** prove SQL validity or application-level recovery (Levels 3–4 are planned future work).
+- **Read-Only Coverage Metadata**: Optional local restic repository snapshot counts/freshness (`BACKREST_LOCAL_REPOS_DIR` / `<dataDir>/backrest/repos`, no passwords read) and in-memory Backrest `config.json` offsite scheme/schedule checks (`remoteProbed: false`; URIs, credentials, and repo IDs are never retained).
+- **Level 3 (`restore-drill` / `POST /api/backups/restore-drill`)**: Streams latest `.sql.gz` dumps into isolated, network-free tmpfs PostgreSQL containers and verifies non-zero restored tables (`provesSqlRestore: true` only when all targets restore; requires local Docker & pre-pulled image).
+- **Explicit Limitation**: Levels 1–3 do **not** boot live application containers or prove end-to-end Level 4 application recovery (`provesApplicationRecovery: false`).
 
 ### 5. Security & Bind Policy
 - The Fastify server is hard-bound to loopback (`127.0.0.1`, default port `4310`, `TOOLKIT_PORT` override only; non-loopback host overrides are not permitted).

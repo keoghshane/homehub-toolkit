@@ -14,6 +14,7 @@ import type {
   HealthResponse,
   OperatorSettings,
   PreflightResponse,
+  RestoreDrillResponse,
   RunDetail,
   RunSummary,
 } from './api/types';
@@ -102,11 +103,13 @@ export function App() {
   const [runsLoading, setRunsLoading] = useState(false);
   const [latestPreflight, setLatestPreflight] = useState<RunDetail | null>(null);
   const [latestBackup, setLatestBackup] = useState<RunDetail | null>(null);
+  const [latestRestoreDrill, setLatestRestoreDrill] = useState<RunDetail | null>(null);
   const [runsRefreshToken, setRunsRefreshToken] = useState(0);
 
   const [preflightResult, setPreflightResult] = useState<PreflightResponse | null>(null);
   const [diagnosticsResult, setDiagnosticsResult] = useState<DiagnosticsResponse | null>(null);
   const [backupResult, setBackupResult] = useState<BackupInspectResponse | null>(null);
+  const [restoreDrillResult, setRestoreDrillResult] = useState<RestoreDrillResponse | null>(null);
 
   const [batchRunning, setBatchRunning] = useState(false);
   const [batchProgress, setBatchProgress] = useState<string | null>(null);
@@ -129,13 +132,16 @@ export function App() {
 
       const preflightSummary = list.find((r) => r.kind === 'preflight') ?? null;
       const backupSummary = list.find((r) => r.kind === 'backup_inspect') ?? null;
+      const restoreSummary = list.find((r) => r.kind === 'restore_drill') ?? null;
 
-      const [preflightDetail, backupDetail] = await Promise.all([
+      const [preflightDetail, backupDetail, restoreDetail] = await Promise.all([
         preflightSummary ? fetchRunById(preflightSummary.id).catch(() => null) : Promise.resolve(null),
         backupSummary ? fetchRunById(backupSummary.id).catch(() => null) : Promise.resolve(null),
+        restoreSummary ? fetchRunById(restoreSummary.id).catch(() => null) : Promise.resolve(null),
       ]);
       setLatestPreflight(preflightDetail);
       setLatestBackup(backupDetail);
+      setLatestRestoreDrill(restoreDetail);
     } catch {
       // Health banner handles unreachable state cleanly
     } finally {
@@ -362,6 +368,10 @@ export function App() {
               <StatusPill status="warn" label="Diagnostics locked" />
             ) : null}
 
+            {health?.restoreDrillRunning ? (
+              <StatusPill status="warn" label="Recovery drill locked" />
+            ) : null}
+
             <span className="header-version">{health ? `v${health.version}` : 'v0.1.5'}</span>
 
             {healthLoading && !health ? (
@@ -411,6 +421,7 @@ export function App() {
               runsLoading={runsLoading}
               latestPreflight={latestPreflight}
               latestBackup={latestBackup}
+              latestRestoreDrill={latestRestoreDrill}
               batchRunning={batchRunning}
               batchProgress={batchProgress}
               batchErrors={batchErrors}
@@ -436,6 +447,10 @@ export function App() {
               settings={settings}
               result={backupResult}
               onResult={setBackupResult}
+              restoreDrillResult={restoreDrillResult}
+              onRestoreDrillResult={setRestoreDrillResult}
+              latestSavedRestoreDrill={latestRestoreDrill}
+              serverRestoreDrillRunning={Boolean(health?.restoreDrillRunning)}
               onOpenSettings={() => setActiveNav('settings')}
               onRunCompleted={handleRunCompleted}
             />

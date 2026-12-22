@@ -76,7 +76,12 @@ interface RunCheckRow {
   error_code: string | null;
 }
 
-const VALID_KINDS: ReadonlySet<RunKind> = new Set(['preflight', 'diagnostics', 'backup_inspect']);
+const VALID_KINDS: ReadonlySet<RunKind> = new Set([
+  'preflight',
+  'diagnostics',
+  'backup_inspect',
+  'restore_drill',
+]);
 const VALID_PROFILES: ReadonlySet<Profile> = new Set(['hardware', 'vm']);
 const VALID_RUN_STATUSES: ReadonlySet<RunStatus> = new Set(['pass', 'warn', 'fail']);
 

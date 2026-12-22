@@ -3,7 +3,7 @@ import { describeApiError, fetchRunById, fetchRuns } from '../api/client';
 import type { RunDetail, RunKind, RunStatus, RunSummary } from '../api/types';
 import { formatCompactLocalTime } from '../utils/format';
 import { ChecksTable } from './ChecksTable';
-import { ActivityIcon, ClipboardCheckIcon, DatabaseIcon, RefreshCwIcon } from './Icons';
+import { ActivityIcon, ClipboardCheckIcon, DatabaseIcon, RefreshCwIcon, RotateCcwIcon } from './Icons';
 import { StatusPill } from './StatusPill';
 
 const PAGE_SIZE = 50;
@@ -14,6 +14,8 @@ function formatRunKindTitle(kind: RunKind): string {
       return 'System diagnostics';
     case 'backup_inspect':
       return 'Backup L1/L2';
+    case 'restore_drill':
+      return 'Recovery test';
     case 'preflight':
       return 'Preflight';
   }
@@ -25,6 +27,8 @@ function getRunIcon(kind: RunKind) {
       return <ActivityIcon size={16} />;
     case 'backup_inspect':
       return <DatabaseIcon size={16} />;
+    case 'restore_drill':
+      return <RotateCcwIcon size={16} />;
     case 'preflight':
       return <ClipboardCheckIcon size={16} />;
   }
@@ -121,6 +125,7 @@ export function RunsPanel({ refreshToken }: { refreshToken: number }) {
                 <option value="preflight">Preflight</option>
                 <option value="diagnostics">Diagnostics</option>
                 <option value="backup_inspect">Backup L1/L2</option>
+                <option value="restore_drill">Recovery test</option>
               </select>
 
               <select
@@ -283,7 +288,21 @@ export function RunsPanel({ refreshToken }: { refreshToken: number }) {
                     <StatusPill status="scope" label="L1_L2_ARCHIVE_ONLY" />
                   </div>
                   <div className="banner-body">
-                    Historical SQLite run records store normalized L1/L2 archive checks only; Levels 3–4 restore drills are future work.
+                    Historical SQLite run records store normalized L1/L2 archive checks and read-only coverage metadata only; run Recovery test for Level 3 ephemeral SQL restore validation.
+                  </div>
+                </div>
+              ) : null}
+
+              {detail.kind === 'restore_drill' ? (
+                <div className="banner banner-warn">
+                  <div className="banner-header">
+                    <span className="banner-title">
+                      Level 3 Ephemeral SQL Restore Drill Only (Not Full App Recovery)
+                    </span>
+                    <StatusPill status="scope" label="L3_EPHEMERAL_SQL_RESTORE" />
+                  </div>
+                  <div className="banner-body">
+                    Validates restoring database dumps into isolated, network-free tmpfs PostgreSQL containers; booting live application containers (Level 4) is future work.
                   </div>
                 </div>
               ) : null}
