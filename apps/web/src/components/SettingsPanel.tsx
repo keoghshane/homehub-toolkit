@@ -172,7 +172,7 @@ export function SettingsPanel({
                 <div className="status-row-desc">Reported by local Fastify service</div>
               </div>
             </div>
-            <span className="mono tabular-nums">{health ? `v${health.version}` : 'v0.1.5'}</span>
+            <span className="mono tabular-nums">{health ? `v${health.version}` : 'v0.1.6'}</span>
           </div>
 
           <div className="status-row">

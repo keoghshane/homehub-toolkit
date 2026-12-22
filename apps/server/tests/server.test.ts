@@ -126,7 +126,7 @@ describe('Fastify server API and loopback binding', () => {
       assert.equal(healthRes.statusCode, 200);
       const healthJson = healthRes.json();
       assert.equal(healthJson.ok, true);
-      assert.equal(healthJson.version, '0.1.5');
+      assert.equal(healthJson.version, '0.1.6');
       assert.equal(healthJson.bindHost, '127.0.0.1');
       assert.equal(healthJson.compatibleTemplateVersion, 'v1.1.1');
       assert.equal(healthJson.restoreDrillRunning, false);

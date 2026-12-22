@@ -372,7 +372,7 @@ export function App() {
               <StatusPill status="warn" label="Recovery drill locked" />
             ) : null}
 
-            <span className="header-version">{health ? `v${health.version}` : 'v0.1.5'}</span>
+            <span className="header-version">{health ? `v${health.version}` : 'v0.1.6'}</span>
 
             {healthLoading && !health ? (
               <StatusPill status="neutral" label="Checking..." icon="dot" title={apiStatusTooltip} />
