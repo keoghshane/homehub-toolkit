@@ -24,7 +24,7 @@ export interface EnvVarSpec {
 }
 
 /**
- * 4-tier environment schema for client-hub-template v1.1.0 (1c42839) — 41 audited keys.
+ * 4-tier environment schema for client-hub-template v1.2.0 (a9c1ba7) — 45 keys (41 audited v1.1.x + 4 Homebox v1.2.0).
  */
 export const DEFAULT_ENV_SCHEMA: readonly EnvVarSpec[] = [
   // Tier 1: Required (Compose :? secrets + HUB_DOMAIN required for live tailscale-serve.sh & derived URLs)
@@ -32,6 +32,7 @@ export const DEFAULT_ENV_SCHEMA: readonly EnvVarSpec[] = [
   { key: 'IMMICH_DB_PASSWORD', tier: 'required', secret: true },
   { key: 'PAPERLESS_DB_PASSWORD', tier: 'required', secret: true },
   { key: 'PAPERLESS_SECRET_KEY', tier: 'required', secret: true },
+  { key: 'HBOX_AUTH_API_KEY_PEPPER', tier: 'required', secret: true },
 
   // Tier 2: Optional (Compose :- defaulted + general script-only defaults)
   { key: 'HUB_PROJECT_NAME', tier: 'optional', secret: false },
@@ -44,6 +45,7 @@ export const DEFAULT_ENV_SCHEMA: readonly EnvVarSpec[] = [
   { key: 'PAPERLESS_PORT', tier: 'optional', secret: false },
   { key: 'ACTUAL_PORT', tier: 'optional', secret: false },
   { key: 'MEALIE_PORT', tier: 'optional', secret: false },
+  { key: 'HOMEBOX_PORT', tier: 'optional', secret: false, defaultValue: '7745' },
   { key: 'BACKREST_PORT', tier: 'optional', secret: false },
   { key: 'IMMICH_DB_USERNAME', tier: 'optional', secret: false },
   { key: 'IMMICH_DB_DATABASE_NAME', tier: 'optional', secret: false },
@@ -57,6 +59,8 @@ export const DEFAULT_ENV_SCHEMA: readonly EnvVarSpec[] = [
   { key: 'ACTUAL_UPLOAD_SYNC_ENCRYPTED_FILE_SYNC_SIZE_LIMIT_MB', tier: 'optional', secret: false },
   { key: 'ACTUAL_UPLOAD_FILE_SIZE_LIMIT_MB', tier: 'optional', secret: false },
   { key: 'MEALIE_ALLOW_SIGNUP', tier: 'optional', secret: false },
+  { key: 'HBOX_OPTIONS_ALLOW_REGISTRATION', tier: 'optional', secret: false },
+  { key: 'HBOX_OPTIONS_ALLOW_ANALYTICS', tier: 'optional', secret: false, defaultValue: 'false' },
   { key: 'BACKREST_HOSTNAME', tier: 'optional', secret: false },
   { key: 'BACKREST_LOCAL_REPOS_DIR', tier: 'optional', secret: false },
   { key: 'HOUSEHOLD_NAME', tier: 'optional', secret: false },

@@ -29,6 +29,7 @@ export function buildValidSyntheticEnv(overrides: Record<string, string> = {}): 
     IMMICH_DB_PASSWORD: `"${SYNTHETIC_SECRET_SENTINELS[0]}#hash=eq"`,
     PAPERLESS_DB_PASSWORD: `'${SYNTHETIC_SECRET_SENTINELS[1]}=val#1'`,
     PAPERLESS_SECRET_KEY: SYNTHETIC_SECRET_SENTINELS[2],
+    HBOX_AUTH_API_KEY_PEPPER: 'SYNTHETIC_HOMEBOX_PEPPER_112233',
     PAPERLESS_URL: 'https://hub.synthetic.example:8443',
     MEALIE_BASE_URL: 'https://hub.synthetic.example:9443',
   };
@@ -92,7 +93,7 @@ export function createSyntheticFixture(options?: {
     execFileSync('git', ['add', 'compose.vm.yaml'], { cwd: templateDir, env: gitEnv });
   }
   execFileSync('git', ['commit', '-q', '-m', 'Synthetic template fixture'], { cwd: templateDir, env: gitEnv });
-  const tag = options?.tag ?? 'v1.1.1';
+  const tag = options?.tag ?? 'v1.2.0';
   if (tag.length > 0) {
     execFileSync('git', ['tag', tag], { cwd: templateDir, env: gitEnv });
   }

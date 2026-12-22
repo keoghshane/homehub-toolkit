@@ -158,7 +158,7 @@ export function SettingsPanel({
               </div>
             </div>
             <span className="mono">
-              {health ? `${health.compatibleTemplateVersion} / 37a5007` : 'v1.1.1 / 37a5007'}
+              {health ? `${health.compatibleTemplateVersion} / a9c1ba7` : 'v1.2.0 / a9c1ba7'}
             </span>
           </div>
 

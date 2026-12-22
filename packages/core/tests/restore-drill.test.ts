@@ -55,7 +55,7 @@ describe('restore-drill.ts (Level 3 ephemeral SQL restore drill)', () => {
   });
 
   it('passes with pluggable executor and sets provesSqlRestore true while keeping provesApplicationRecovery false', async () => {
-    const fixture = createSyntheticFixture({ tag: 'v1.1.1' });
+    const fixture = createSyntheticFixture({ tag: 'v1.2.0' });
     try {
       writeClusterDump(fixture.dbDumpsDir, 'immich-postgres-2026-12-21.sql.gz');
       writeGzipDump(fixture.dbDumpsDir, 'paperless-db-2026-12-21.sql.gz', { ageHours: 1 });
@@ -95,7 +95,7 @@ describe('restore-drill.ts (Level 3 ephemeral SQL restore drill)', () => {
   });
 
   it('handles Docker unavailability, permission denied, missing image, SQL failures, zero tables, and timeouts', async () => {
-    const fixture = createSyntheticFixture({ tag: 'v1.1.1' });
+    const fixture = createSyntheticFixture({ tag: 'v1.2.0' });
     try {
       writeGzipDump(fixture.dbDumpsDir, 'immich-postgres-2026-12-21.sql.gz', { ageHours: 1 });
       writeGzipDump(fixture.dbDumpsDir, 'paperless-db-2026-12-21.sql.gz', { ageHours: 1 });
@@ -152,7 +152,7 @@ describe('restore-drill.ts (Level 3 ephemeral SQL restore drill)', () => {
   });
 
   it('handles missing, corrupt, and unreadable dump archives without invoking SQL restore on bad files', async () => {
-    const fixture = createSyntheticFixture({ tag: 'v1.1.1' });
+    const fixture = createSyntheticFixture({ tag: 'v1.2.0' });
     const unreadablePath = writeGzipDump(fixture.dbDumpsDir, 'paperless-db-2026-12-21.sql.gz', { ageHours: 1 });
     try {
       writeGzipDump(fixture.dbDumpsDir, 'immich-postgres-2026-12-21.sql.gz', { ageHours: 1, corrupt: true });
@@ -187,7 +187,7 @@ describe('restore-drill.ts (Level 3 ephemeral SQL restore drill)', () => {
   });
 
   it('prevents overlapping restore drills and releases lock on failure', async () => {
-    const fixture = createSyntheticFixture({ tag: 'v1.1.1' });
+    const fixture = createSyntheticFixture({ tag: 'v1.2.0' });
     const lock = new RestoreDrillLock();
     try {
       writeGzipDump(fixture.dbDumpsDir, 'immich-postgres-2026-12-21.sql.gz', { ageHours: 1 });
@@ -265,7 +265,7 @@ describe('restore-drill.ts (Level 3 ephemeral SQL restore drill)', () => {
   });
 
   it('falls back lazily to detectLocalPostgresImages when compose has no match or image is missing locally, and passes safe extraRoles from .env', async () => {
-    const fixture = createSyntheticFixture({ tag: 'v1.1.1' });
+    const fixture = createSyntheticFixture({ tag: 'v1.2.0' });
     const dbSecret = 'SUPER_SECRET_DB_PASSWORD_998877';
     try {
       writeGzipDump(fixture.dbDumpsDir, 'immich-postgres-2026-12-21.sql.gz', { ageHours: 1 });

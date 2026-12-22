@@ -1,5 +1,5 @@
 export const TOOLKIT_VERSION = '0.2.0';
-export const COMPATIBLE_TEMPLATE_VERSION = 'v1.1.1';
+export const COMPATIBLE_TEMPLATE_VERSION = 'v1.2.0';
 
 export type Profile = 'hardware' | 'vm';
 export type CheckStatus = 'pass' | 'warn' | 'fail' | 'skip';

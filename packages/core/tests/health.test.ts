@@ -11,7 +11,7 @@ import { createSyntheticFixture, SYNTHETIC_SECRET_SENTINELS } from './helpers.js
 
 describe('health.ts and health-parser.ts', () => {
   it('runs --dry-run for hardware and --dry-run --skip-smart for vm profile', async () => {
-    const fixture = createSyntheticFixture({ tag: 'v1.1.1' });
+    const fixture = createSyntheticFixture({ tag: 'v1.2.0' });
     try {
       const lock = new DiagnosticsLock();
       const hw = await runDiagnostics({
@@ -264,7 +264,7 @@ describe('health.ts and health-parser.ts', () => {
       'echo "containers: OK (12/12 running/healthy)"',
       'exit 0',
     ].join('\n') + '\n';
-    const fixture = createSyntheticFixture({ tag: 'v1.1.1', healthcheckScript: script });
+    const fixture = createSyntheticFixture({ tag: 'v1.2.0', healthcheckScript: script });
     try {
       const result = await runDiagnostics({
         templateDir: fixture.templateDir,

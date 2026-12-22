@@ -28,7 +28,7 @@ This playbook defines the **3-lane operating model** for `homehub-toolkit` (`v0.
 3. Open `http://127.0.0.1:4310`.
 
 ### Included Console Checks
-- **Preflight (`POST /api/preflight`):** validates template path, git tag/commit (`v1.1.1` / `37a5007`), 4-tier `.env` schema (keys/line numbers only, zero secret values), `db-dumps` ownership, and VM profile (`compose.vm.yaml`).
+- **Preflight (`POST /api/preflight`):** validates template path, git tag/commit (`v1.2.0` / `a9c1ba7`), 4-tier `.env` schema (keys/line numbers only, zero secret values), `db-dumps` ownership, and VM profile (`compose.vm.yaml`).
 - **Diagnostics (`POST /api/diagnostics/run`):** single-lock `scripts/healthcheck.sh --dry-run` (adds `--skip-smart` for `vm`).
 - **Backups L1/L2 (`POST /api/backups/inspect`):** presence, size, freshness, `gzip -t` integrity (`ARCHIVE_UNREADABLE` vs `ARCHIVE_CORRUPT`), plus read-only local restic / Backrest offsite metadata (`remoteProbed: false`).
 - **Recovery Drill L3 (`POST /api/backups/restore-drill`):** single-lock ephemeral SQL restore into isolated, network-free tmpfs PostgreSQL containers (supports PG ≤ 17 and PG 18+ layouts). Note: proves SQL table restore only (`provesApplicationRecovery: false`).

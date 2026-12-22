@@ -6,7 +6,7 @@ import { createSyntheticFixture, writeGzipDump } from './helpers.js';
 
 describe('backup.ts (Levels 1 & 2 archive inspector)', () => {
   it('passes when latest immich and paperless backups are fresh, non-empty, and valid gzip archives', async () => {
-    const fixture = createSyntheticFixture({ tag: 'v1.1.1' });
+    const fixture = createSyntheticFixture({ tag: 'v1.2.0' });
     try {
       // Older stale file + newer valid file to confirm latest selection
       writeGzipDump(fixture.dbDumpsDir, 'immich-postgres-2026-12-01.sql.gz', { ageHours: 120 });
@@ -45,7 +45,7 @@ describe('backup.ts (Levels 1 & 2 archive inspector)', () => {
   });
 
   it('detects missing and stale backups', async () => {
-    const fixture = createSyntheticFixture({ tag: 'v1.1.1' });
+    const fixture = createSyntheticFixture({ tag: 'v1.2.0' });
     try {
       // Immich is stale; paperless is missing
       writeGzipDump(fixture.dbDumpsDir, 'immich-postgres-2026-12-10.sql.gz', { ageHours: 72 });
@@ -71,7 +71,7 @@ describe('backup.ts (Levels 1 & 2 archive inspector)', () => {
   });
 
   it('detects corrupted .sql.gz archive via gzip -t without exposing raw stderr', async () => {
-    const fixture = createSyntheticFixture({ tag: 'v1.1.1' });
+    const fixture = createSyntheticFixture({ tag: 'v1.2.0' });
     try {
       writeGzipDump(fixture.dbDumpsDir, 'immich-postgres-2026-12-16.sql.gz', { ageHours: 1 });
       writeGzipDump(fixture.dbDumpsDir, 'paperless-db-2026-12-16.sql.gz', { ageHours: 1, corrupt: true });
@@ -96,7 +96,7 @@ describe('backup.ts (Levels 1 & 2 archive inspector)', () => {
   });
 
   it('distinguishes permission-denied archives as ARCHIVE_UNREADABLE without exposing raw stderr', async () => {
-    const fixture = createSyntheticFixture({ tag: 'v1.1.1' });
+    const fixture = createSyntheticFixture({ tag: 'v1.2.0' });
     const unreadablePath = writeGzipDump(fixture.dbDumpsDir, 'paperless-db-2026-12-16.sql.gz', { ageHours: 1 });
     try {
       writeGzipDump(fixture.dbDumpsDir, 'immich-postgres-2026-12-16.sql.gz', { ageHours: 1 });
@@ -154,7 +154,7 @@ describe('backup.ts (Levels 1 & 2 archive inspector)', () => {
   });
 
   it('detects empty 0-byte archive files', async () => {
-    const fixture = createSyntheticFixture({ tag: 'v1.1.1' });
+    const fixture = createSyntheticFixture({ tag: 'v1.2.0' });
     try {
       writeGzipDump(fixture.dbDumpsDir, 'immich-postgres-2026-12-16.sql.gz', { empty: true, ageHours: 1 });
       writeGzipDump(fixture.dbDumpsDir, 'paperless-db-2026-12-16.sql.gz', { ageHours: 1 });

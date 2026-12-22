@@ -2,7 +2,7 @@
 
 Local operator CLI, loopback API, and lightweight web dashboard for inspecting and verifying `client-hub-template` deployments.
 
-See [COMPATIBILITY.md](./COMPATIBILITY.md) for the supported `client-hub-template` version and commit contract (currently pinned to `v1.1.1` / `37a5007`).
+See [COMPATIBILITY.md](./COMPATIBILITY.md) for the supported `client-hub-template` version and commit contract (currently pinned to `v1.2.0` / `a9c1ba7`).
 
 ## Safety & Scope Guardrails
 

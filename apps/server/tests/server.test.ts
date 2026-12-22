@@ -36,6 +36,7 @@ function createServerFixture(): {
     `PAPERLESS_DB_PASSWORD='${SECRET_SENTINEL}_p'`,
     `PAPERLESS_SECRET_KEY=${SECRET_SENTINEL}_k`,
     `PAPERLESS_ADMIN_PASSWORD=${SECRET_SENTINEL}_a`,
+    `HBOX_AUTH_API_KEY_PEPPER=${SECRET_SENTINEL}_hb`,
     `HUB_DATA_DIR=${dataDir}`,
     'PAPERLESS_URL=https://hub.api.example:8443',
     'MEALIE_BASE_URL=https://hub.api.example:9443',
@@ -74,7 +75,7 @@ function createServerFixture(): {
     env: gitEnv,
   });
   execFileSync('git', ['commit', '-q', '-m', 'Synthetic API fixture'], { cwd: templateDir, env: gitEnv });
-  execFileSync('git', ['tag', 'v1.1.1'], { cwd: templateDir, env: gitEnv });
+  execFileSync('git', ['tag', 'v1.2.0'], { cwd: templateDir, env: gitEnv });
 
   return {
     rootDir,
@@ -128,7 +129,7 @@ describe('Fastify server API and loopback binding', () => {
       assert.equal(healthJson.ok, true);
       assert.equal(healthJson.version, '0.2.0');
       assert.equal(healthJson.bindHost, '127.0.0.1');
-      assert.equal(healthJson.compatibleTemplateVersion, 'v1.1.1');
+      assert.equal(healthJson.compatibleTemplateVersion, 'v1.2.0');
       assert.equal(healthJson.restoreDrillRunning, false);
 
       // POST /api/preflight

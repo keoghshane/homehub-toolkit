@@ -14,7 +14,7 @@ describe('db.ts SQLite run log', () => {
     try {
       const recorded = db.recordRun({
         kind: 'diagnostics',
-        templateVersion: 'v1.1.1',
+        templateVersion: 'v1.2.0',
         templateCommit: 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2',
         profile: 'vm',
         status: 'fail',
@@ -38,7 +38,7 @@ describe('db.ts SQLite run log', () => {
       const list = db.listRuns();
       assert.equal(list.length, 1);
       assert.equal(list[0]?.id, recorded.id);
-      assert.equal(list[0]?.templateVersion, 'v1.1.1');
+      assert.equal(list[0]?.templateVersion, 'v1.2.0');
       assert.equal(list[0]?.profile, 'vm');
       assert.deepEqual(list[0]?.containers, { running: 12, total: 12 });
       assert.deepEqual(list[0]?.diskRoot, { usedPercent: 51 });
@@ -98,8 +98,8 @@ describe('db.ts SQLite run log', () => {
 
       const newRun = db.recordRun({
         kind: 'diagnostics',
-        templateVersion: 'v1.1.1',
-        templateCommit: '37a5007',
+        templateVersion: 'v1.2.0',
+        templateCommit: 'a9c1ba7',
         profile: 'vm',
         status: 'pass',
         startedAt: '2026-12-16T01:00:00.000Z',

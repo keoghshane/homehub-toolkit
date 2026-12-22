@@ -83,7 +83,7 @@ function buildPageSubtitle(settings: OperatorSettings, health: HealthResponse | 
     parts.push(tail);
   }
   parts.push(settings.profile === 'vm' ? 'VM profile' : 'Hardware profile');
-  parts.push(`Template ${health?.compatibleTemplateVersion ?? 'v1.1.1'}`);
+  parts.push(`Template ${health?.compatibleTemplateVersion ?? 'v1.2.0'}`);
   parts.push('Local administration');
   return parts.join(' • ');
 }
