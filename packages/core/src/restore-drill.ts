@@ -636,6 +636,54 @@ function streamDumpIntoPsql(params: {
   });
 }
 
+/**
+ * Selects the safe tmpfs mount path for a Postgres image from `Config.Env` and `Config.Volumes`.
+ * PostgreSQL 18+ moved `VOLUME` to `/var/lib/postgresql` and `PGDATA` to `/var/lib/postgresql/<major>/docker`.
+ */
+export function resolvePostgresTmpfsMount(input: {
+  image: string;
+  env?: readonly string[] | null;
+  volumes?: Record<string, unknown> | null;
+}): string {
+  const envList = Array.isArray(input.env) ? input.env : [];
+  let pgMajor: number | null = null;
+  let pgData: string | null = null;
+
+  for (const entry of envList) {
+    if (typeof entry !== 'string') {
+      continue;
+    }
+    if (entry.startsWith('PG_MAJOR=')) {
+      const parsed = Number.parseInt(entry.slice('PG_MAJOR='.length), 10);
+      if (Number.isInteger(parsed)) {
+        pgMajor = parsed;
+      }
+    } else if (entry.startsWith('PGDATA=')) {
+      pgData = entry.slice('PGDATA='.length).trim();
+    }
+  }
+
+  const volumeKeys =
+    input.volumes && typeof input.volumes === 'object' ? Object.keys(input.volumes) : [];
+  const hasRootPgVolume = volumeKeys.includes('/var/lib/postgresql');
+  const hasDataSubdirVolume = volumeKeys.includes('/var/lib/postgresql/data');
+
+  if (pgMajor !== null && pgMajor >= 18) {
+    return '/var/lib/postgresql';
+  }
+  if (hasRootPgVolume && !hasDataSubdirVolume) {
+    return '/var/lib/postgresql';
+  }
+  if (pgData && pgData.startsWith('/var/lib/postgresql/') && pgData !== '/var/lib/postgresql/data') {
+    return '/var/lib/postgresql';
+  }
+  if (/(?:^|\/)postgres:(?:1[89]|[2-9]\d)(?:[.-]|@|$)/i.test(input.image)) {
+    return '/var/lib/postgresql';
+  }
+
+  return '/var/lib/postgresql/data';
+}
+
 export function createDockerRestoreExecutor(): RestoreDrillExecutor {
   return {
     async checkDockerAvailable(timeoutMs: number) {
@@ -721,13 +769,32 @@ export function createDockerRestoreExecutor(): RestoreDrillExecutor {
       const deadlineMs = start + Math.max(5_000, params.timeoutMs);
       const remainingMs = () => Math.max(0, deadlineMs - Date.now());
 
-      // Never pull images silently from the network during a drill
+      // Never pull images silently from the network during a drill.
+      // Inspect Env and Volumes in the same call so PG 18+ gets the right tmpfs mount.
+      let tmpfsMountPath = '/var/lib/postgresql/data';
       try {
-        await execFileAsync('docker', ['image', 'inspect', '--format', '{{.Id}}', params.image], {
-          timeout: Math.min(8_000, Math.max(1_000, remainingMs())),
-          maxBuffer: 64 * 1024,
-          env: minimalSafeSubprocessEnv(),
-        });
+        const { stdout } = await execFileAsync(
+          'docker',
+          ['image', 'inspect', '--format', '{{json .Config}}', params.image],
+          {
+            timeout: Math.min(8_000, Math.max(1_000, remainingMs())),
+            maxBuffer: 64 * 1024,
+            env: minimalSafeSubprocessEnv(),
+          },
+        );
+        try {
+          const parsedConfig = JSON.parse(stdout) as {
+            Env?: string[] | null;
+            Volumes?: Record<string, unknown> | null;
+          };
+          tmpfsMountPath = resolvePostgresTmpfsMount({
+            image: params.image,
+            env: parsedConfig.Env,
+            volumes: parsedConfig.Volumes,
+          });
+        } catch {
+          tmpfsMountPath = resolvePostgresTmpfsMount({ image: params.image });
+        }
       } catch {
         return { ok: false, tableCount: null, durationMs: Date.now() - start, errorCode: 'DOCKER_IMAGE_MISSING' };
       }
@@ -750,7 +817,7 @@ export function createDockerRestoreExecutor(): RestoreDrillExecutor {
             '--network',
             'none',
             '--tmpfs',
-            '/var/lib/postgresql/data:rw,noexec,nosuid',
+            `${tmpfsMountPath}:rw,noexec,nosuid`,
             '-e',
             `POSTGRES_USER=${DRILL_ADMIN_USER}`,
             '-e',
@@ -780,6 +847,26 @@ export function createDockerRestoreExecutor(): RestoreDrillExecutor {
             ready = true;
             break;
           } catch {
+            // Fail fast if the ephemeral container exited during initdb/entrypoint
+            try {
+              const { stdout: runningState } = await execFileAsync(
+                'docker',
+                ['inspect', '--format', '{{.State.Running}}', containerName],
+                {
+                  timeout: 2_000,
+                  maxBuffer: 4 * 1024,
+                  env: minimalSafeSubprocessEnv(),
+                },
+              );
+              if (runningState.trim() !== 'true') {
+                started = false;
+                break;
+              }
+            } catch {
+              // --rm already cleaned up the exited container
+              started = false;
+              break;
+            }
             await new Promise((r) => setTimeout(r, 350));
           }
         }

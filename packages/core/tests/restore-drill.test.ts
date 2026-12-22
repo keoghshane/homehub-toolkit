@@ -11,6 +11,7 @@ import {
   extractPostgresImagesFromCompose,
   parseDockerContainerImages,
   parseDockerImageList,
+  resolvePostgresTmpfsMount,
   runRestoreDrill,
   type RestoreDrillExecutor,
 } from '../src/restore-drill.js';
@@ -352,5 +353,40 @@ describe('restore-drill.ts (Level 3 ephemeral SQL restore drill)', () => {
     } finally {
       fixture.cleanup();
     }
+  });
+
+  it('selects the right tmpfs mount path for PostgreSQL <=17 vs 18+', () => {
+    assert.equal(
+      resolvePostgresTmpfsMount({
+        image: 'ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0',
+        env: ['PG_MAJOR=14', 'PGDATA=/var/lib/postgresql/data'],
+        volumes: { '/var/lib/postgresql/data': {} },
+      }),
+      '/var/lib/postgresql/data',
+    );
+    assert.equal(
+      resolvePostgresTmpfsMount({
+        image: 'docker.io/library/postgres:18.7',
+        env: ['PG_MAJOR=18', 'PGDATA=/var/lib/postgresql/18/docker'],
+        volumes: { '/var/lib/postgresql': {} },
+      }),
+      '/var/lib/postgresql',
+    );
+    assert.equal(
+      resolvePostgresTmpfsMount({
+        image: 'docker.io/library/postgres:18.7',
+        env: null,
+        volumes: null,
+      }),
+      '/var/lib/postgresql',
+    );
+    assert.equal(
+      resolvePostgresTmpfsMount({
+        image: 'postgres:16-alpine',
+        env: [],
+        volumes: {},
+      }),
+      '/var/lib/postgresql/data',
+    );
   });
 });
