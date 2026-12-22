@@ -401,7 +401,7 @@ export function App() {
               <StatusPill status="warn" label="Photo migration locked" />
             ) : null}
 
-            <span className="header-version">{health ? `v${health.version}` : 'v0.1.6'}</span>
+            <span className="header-version">{health ? `v${health.version}` : 'v0.2.0'}</span>
 
             {healthLoading && !health ? (
               <StatusPill status="neutral" label="Checking..." icon="dot" title={apiStatusTooltip} />

@@ -6,14 +6,15 @@ This document defines the supported version pairings between `homehub-toolkit` a
 
 | `homehub-toolkit` | `client-hub-template` | Profiles Supported | Status | Notes |
 | --- | --- | --- | --- | --- |
-| `v0.1.6` | `v1.1.1` (`37a5007`) | `hardware`, `vm` | Supported (Current) | Read-only local restic / Backrest offsite coverage metadata, Level 3 ephemeral SQL restore drill (with PG ≤17 & 18+ tmpfs layouts and local image discovery), Backups UI polish. |
+| `v0.2.0` | `v1.1.1` (`37a5007`) | `hardware`, `vm` | Supported (Current) | Workflow tools (Photo Migration, Budget Assistant + read-only `db.sqlite` Budget Intelligence, `immich-go` check, Mealie 7-day starter pack), strict privacy hardening (no browser token inputs, `realpath`/symlink guards, CSV formula sanitizer, `-wal` warning, default-off `403` / `--operator-assisted` gates), and `docs/OPERATOR_PLAYBOOK.md`. |
+| `v0.1.6` | `v1.1.1` (`37a5007`) | `hardware`, `vm` | Superseded | Read-only local restic / Backrest offsite coverage metadata, Level 3 ephemeral SQL restore drill (with PG ≤17 & 18+ tmpfs layouts and local image discovery), Backups UI polish. |
 | `v0.1.5` | `v1.1.1` (`37a5007`) | `hardware`, `vm` | Superseded | Single-process loopback serving (`apps/server` serves built `apps/web/dist` on `127.0.0.1:4310`), `npm run serve`, hardened static headers/containment, Overview unchecked-state polish. |
 | `v0.1.4` | `v1.1.1` (`37a5007`) | `hardware`, `vm` | Superseded | Safe numeric diagnostics metrics (`containers`, `diskRoot`), SQLite migration, light System overview dashboard with readiness bar and sequential `Run all checks`. |
 | `v0.1.3` | `v1.1.1` (`37a5007`) | `hardware`, `vm` | Superseded | Added `@homehub-toolkit/web`, `0640` dump permission / `ARCHIVE_UNREADABLE` handling, pinned `v1.1.1` (`37a5007`). |
 | `v0.1.2` | `v1.1.0` (`1c42839`) | `hardware`, `vm` | Superseded | Synced 41-key env schema (`1c42839`), real `v1.1.0` healthcheck parser, L1/L2 backup archive inspection. |
 | `v0.1.0` – `v0.1.1` | `v1.1.0` | `hardware`, `vm` | Superseded | Earlier P1 releases (`v0.1.1` added `v1.1.0` disk/`detect_virt` parser support). |
 
-## Contract Details (`v0.1.6` -> `v1.1.1` / `37a5007`)
+## Contract Details (`v0.2.0` -> `v1.1.1` / `37a5007`)
 
 ### 1. Environment Schema (4-Tier, 41 Audited Keys)
 Note: `MEALIE_DB_PASSWORD` does **not** exist in `client-hub-template` (Mealie uses `DB_ENGINE: sqlite`).
