@@ -7,10 +7,14 @@ import {
 } from '../src/budget-assistant.js';
 
 describe('budget-assistant.ts', () => {
-  it('exposes a standard household budget blueprint', () => {
-    assert.ok(STANDARD_BUDGET_MODEL.groups.length >= 4);
-    assert.ok(STANDARD_BUDGET_MODEL.groups.some((g) => g.type === 'income'));
-    assert.ok(STANDARD_BUDGET_MODEL.groups.some((g) => g.type === 'expense'));
+  it('exposes the 15-group Actual Budget household blueprint without hidden system categories', () => {
+    assert.equal(STANDARD_BUDGET_MODEL.modelVersion, '2.0.0');
+    assert.equal(STANDARD_BUDGET_MODEL.groups.length, 15);
+    assert.ok(STANDARD_BUDGET_MODEL.groups.some((g) => g.type === 'income' && g.name === 'Income'));
+    assert.ok(STANDARD_BUDGET_MODEL.groups.some((g) => g.type === 'savings' && g.name === 'Savings & investments'));
+    const allCategories = STANDARD_BUDGET_MODEL.groups.flatMap((g) => g.categories);
+    assert.equal(allCategories.length, 40);
+    assert.equal(allCategories.includes('Starting Balances'), false);
   });
 
   it('parses money strings to exact integer cents', () => {

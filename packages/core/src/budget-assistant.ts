@@ -21,51 +21,158 @@ export interface BudgetModelBlueprint {
 }
 
 export const STANDARD_BUDGET_MODEL: BudgetModelBlueprint = {
-  modelVersion: '1.0.0',
+  modelVersion: '2.0.0',
   currency: 'USD',
   description:
-    'Standard zero-based household budget blueprint suitable for importing into Actual Budget. No bank credentials or live mutations.',
+    'Household budget category blueprint synced from the operator Actual Budget schema (hidden system categories omitted). No bank credentials, account IDs, or live mutations.',
   groups: [
     {
       name: 'Income',
       type: 'income',
-      categories: ['Primary Paycheck', 'Secondary Income', 'Reimbursements & Refunds', 'Interest & Misc'],
+      categories: [
+        'Gifts received',
+        'Self employment',
+        'Tax refund',
+        'Income',
+        'Dividends & Interest',
+        'ATM rebate',
+        'Health Accounts / Reimbursements',
+      ],
     },
     {
-      name: 'Fixed Essentials',
+      name: 'Home',
       type: 'expense',
-      categories: ['Housing (Rent / Mortgage)', 'Utilities & Internet', 'Insurance', 'Phone & Connectivity', 'Debt Minimums'],
+      categories: [
+        'Mortgage',
+        'Home improvement & maintenance',
+        'Furniture, decor & supplies',
+        'Household services',
+      ],
     },
     {
-      name: 'Everyday Living',
+      name: 'Family Care',
       type: 'expense',
-      categories: ['Groceries', 'Dining & Coffee', 'Transportation & Fuel', 'Household Supplies', 'Health & Pharmacy', 'Personal Care'],
+      categories: [
+        'Childcare',
+        'Kids Clothing & Gear',
+        'Kids Activities & Camps',
+      ],
     },
     {
-      name: 'Subscriptions & Discretionary',
+      name: 'Food',
       type: 'expense',
-      categories: ['Subscriptions', 'Entertainment', 'Shopping', 'Hobbies & Fitness', 'Gifts'],
+      categories: [
+        'Groceries & convenience',
+        'Restaurants, Bars & Alcohol',
+      ],
     },
     {
-      name: 'Savings & Irregular',
+      name: 'Auto & transport',
+      type: 'expense',
+      categories: [
+        'Car payment',
+        'Car insurance',
+        'Maintenance & other',
+        'Gas, parking & transit',
+      ],
+    },
+    {
+      name: 'Shopping',
+      type: 'expense',
+      categories: [
+        'General merchandise',
+        'Clothing & accessories',
+      ],
+    },
+    {
+      name: 'Entertainment',
+      type: 'expense',
+      categories: [
+        'Events, Movies & Books',
+        'Streaming & subscriptions',
+      ],
+    },
+    {
+      name: 'Medical',
+      type: 'expense',
+      categories: [
+        'Doctors, Dental & Vision',
+        'Pharmacy & Supplies',
+      ],
+    },
+    {
+      name: 'Personal Care',
+      type: 'expense',
+      categories: [
+        'Products & Fitness',
+        'Hair, Spa & Services',
+      ],
+    },
+    {
+      name: 'Bills & utilities',
+      type: 'expense',
+      categories: [
+        'Heating, electric & gas',
+        'Phone & internet',
+        'Water, sewer & sanitation',
+      ],
+    },
+    {
+      name: 'Travel & vacation',
+      type: 'expense',
+      categories: ['Travel & Vacation'],
+    },
+    {
+      name: 'Insurance premiums',
+      type: 'expense',
+      categories: [
+        'Life insurance',
+        'Umbrella insurance',
+      ],
+    },
+    {
+      name: 'Savings & investments',
       type: 'savings',
-      categories: ['Emergency Fund', 'Home Maintenance', 'Auto Maintenance', 'Annual Bills', 'Travel Fund'],
+      categories: [
+        '529 Plan',
+        'IRAs',
+        'Investment Brokerage',
+        'Retirement Brokerage',
+      ],
+    },
+    {
+      name: 'Charity & gifts',
+      type: 'expense',
+      categories: ['Gifts & Charity'],
+    },
+    {
+      name: 'Taxes',
+      type: 'expense',
+      categories: ['Tax Prep & Local'],
     },
   ],
 };
 
 const CATEGORY_RULES: Array<{ category: string; pattern: RegExp }> = [
-  { category: 'Groceries', pattern: /\b(grocery|groceries|trader joe|whole foods|aldi|kroger|safeway|costco|publix|wegmans|heb|market)\b/i },
-  { category: 'Dining & Coffee', pattern: /\b(coffee|starbucks|cafe|restaurant|doordash|ubereats|grubhub|chipotle|panera|pizza|bakery|diner|bistro)\b/i },
-  { category: 'Transportation & Fuel', pattern: /\b(shell|chevron|exxon|bp|gas|fuel|uber|lyft|transit|metro|parking|toll)\b/i },
-  { category: 'Utilities & Internet', pattern: /\b(electric|water|sewer|gas co|utility|comcast|xfinity|verizon fios|at&t fiber|internet|spectrum|power)\b/i },
-  { category: 'Insurance', pattern: /\b(insurance|geico|state farm|progressive|allstate|usaa)\b/i },
-  { category: 'Housing (Rent / Mortgage)', pattern: /\b(rent|mortgage|hoa|property tax|apartment)\b/i },
-  { category: 'Subscriptions', pattern: /\b(netflix|spotify|apple\.com\/bill|icloud|google one|youtube|patreon|hulu|disney\+|prime video|github)\b/i },
-  { category: 'Health & Pharmacy', pattern: /\b(pharmacy|cvs|walgreens|doctor|dental|clinic|medical|hospital|optometry)\b/i },
-  { category: 'Primary Paycheck', pattern: /\b(payroll|direct dep|salary|paycheck|adp|gusto)\b/i },
-  { category: 'Shopping', pattern: /\b(amazon|target|walmart|best buy|ikea|etsy)\b/i },
-  { category: 'Savings Transfer', pattern: /\b(savings|transfer to savings|vanguard|fidelity|hysa)\b/i },
+  { category: 'Groceries & convenience', pattern: /\b(grocery|groceries|trader joe|whole foods|aldi|kroger|safeway|costco|publix|wegmans|heb|market|7-eleven|wawa)\b/i },
+  { category: 'Restaurants, Bars & Alcohol', pattern: /\b(coffee|starbucks|cafe|restaurant|doordash|ubereats|grubhub|chipotle|panera|pizza|bakery|diner|bistro|bar|brewery|liquor|wine)\b/i },
+  { category: 'Gas, parking & transit', pattern: /\b(shell|chevron|exxon|bp|gas|fuel|uber|lyft|transit|metro|parking|toll|ezpass)\b/i },
+  { category: 'Car insurance', pattern: /\b(auto insurance|car insurance|geico|state farm|progressive|allstate)\b/i },
+  { category: 'Heating, electric & gas', pattern: /\b(electric|power|pge|coned|duke|gas co|heating|energy)\b/i },
+  { category: 'Phone & internet', pattern: /\b(comcast|xfinity|verizon|at&t|t-mobile|spectrum|internet|fiber|wireless|phone)\b/i },
+  { category: 'Water, sewer & sanitation', pattern: /\b(water|sewer|sanitation|trash|waste management)\b/i },
+  { category: 'Mortgage', pattern: /\b(mortgage|escrow|hoa)\b/i },
+  { category: 'Home improvement & maintenance', pattern: /\b(home depot|lowes|lowe's|ace hardware|plumber|electrician|hvac|landscap|roof)\b/i },
+  { category: 'Streaming & subscriptions', pattern: /\b(netflix|spotify|apple\.com\/bill|icloud|google one|youtube|patreon|hulu|disney\+|prime video|github|subscription)\b/i },
+  { category: 'Doctors, Dental & Vision', pattern: /\b(doctor|dental|dentist|vision|optometry|clinic|medical|hospital|urgent care)\b/i },
+  { category: 'Pharmacy & Supplies', pattern: /\b(pharmacy|cvs|walgreens|rite aid)\b/i },
+  { category: 'Income', pattern: /\b(payroll|direct dep|salary|paycheck|adp|gusto)\b/i },
+  { category: 'Dividends & Interest', pattern: /\b(dividend|interest paid|interest earned)\b/i },
+  { category: 'Tax refund', pattern: /\b(irs treas|tax refund|state refund)\b/i },
+  { category: 'ATM rebate', pattern: /\b(atm rebate|atm fee refund|atm refund)\b/i },
+  { category: 'General merchandise', pattern: /\b(amazon|target|walmart|best buy|ikea|etsy)\b/i },
+  { category: 'Investment Brokerage', pattern: /\b(vanguard|fidelity|schwab|brokerage)\b/i },
+  { category: '529 Plan', pattern: /\b(529|college savings)\b/i },
 ];
 
 const MAX_CSV_BYTES = 5 * 1024 * 1024; // 5 MiB safety cap
