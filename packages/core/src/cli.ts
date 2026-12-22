@@ -2,8 +2,11 @@
 import { parseArgs } from 'node:util';
 import { inspectBackups } from './backup.js';
 import { STANDARD_BUDGET_MODEL, analyzeBudgetCsv, parseMoneyToCents } from './budget-assistant.js';
+import { analyzeActualBudgetDb } from './budget-intelligence.js';
 import { DEFAULT_DB_PATH, RunLogDb } from './db.js';
 import { DiagnosticsOverlapError, runDiagnostics } from './health.js';
+import { detectImmichGo } from './immich-integration.js';
+import { buildMealieStarterPack } from './mealie-starter.js';
 import {
   PhotoMigrationOverlapError,
   migratePhotoLibrary,
@@ -25,8 +28,11 @@ function printUsage(): void {
     '  restore-drill   --template <path> [--data-dir <path>] [--timeout-ms <ms>] [--db <path>]',
     '  photo-scan      --source <path> [--no-hash] [--db <path>]',
     '  photo-migrate   --source <path> --dest <path> [--layout preserve|by-year-month] [--db <path>]',
+    '  immich-go-check',
     '  budget-model',
     '  budget-analyze  --csv <path> [--starting-balance <amount>] [--expected-ending <amount>] [--db <path>]',
+    '  budget-intel    --actual-db <path> [--overlap-days <n>] [--dup-window-days <n>] [--db <path>]',
+    '  mealie-pack',
   ].join('\n');
   process.stderr.write(`${usage}\n`);
 }
@@ -69,6 +75,9 @@ export async function runCli(argv: readonly string[]): Promise<number> {
         csv: { type: 'string' },
         'starting-balance': { type: 'string' },
         'expected-ending': { type: 'string' },
+        'actual-db': { type: 'string' },
+        'overlap-days': { type: 'string' },
+        'dup-window-days': { type: 'string' },
       },
       strict: true,
       allowPositionals: false,
@@ -83,11 +92,52 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     return 0;
   }
 
+  if (command === 'mealie-pack') {
+    process.stdout.write(`${JSON.stringify(buildMealieStarterPack(), null, 2)}\n`);
+    return 0;
+  }
+
+  if (command === 'immich-go-check') {
+    const status = await detectImmichGo();
+    process.stdout.write(`${JSON.stringify(status, null, 2)}\n`);
+    return status.installed ? 0 : 1;
+  }
+
   const dbPath = parsed.values.db ?? process.env.TOOLKIT_DB_PATH ?? DEFAULT_DB_PATH;
   const profile: Profile = parsed.values.vm ? 'vm' : 'hardware';
 
   const db = new RunLogDb(dbPath);
   try {
+    if (command === 'budget-intel') {
+      const actualDbPath = parsed.values['actual-db']?.trim();
+      if (!actualDbPath) {
+        process.stderr.write('Error: --actual-db <path> is required\n');
+        printUsage();
+        return 2;
+      }
+      const overlapDays = parsePositiveNumber(parsed.values['overlap-days'], '--overlap-days');
+      const duplicateWindowDays = parsed.values['dup-window-days'] !== undefined
+        ? Number(parsed.values['dup-window-days'])
+        : undefined;
+      const result = analyzeActualBudgetDb({
+        actualDbPath,
+        overlapDays,
+        duplicateWindowDays,
+      });
+      const recorded = db.recordRun({
+        kind: result.kind,
+        templateVersion: 'local',
+        templateCommit: 'unknown',
+        profile: 'hardware',
+        status: result.status,
+        startedAt: result.startedAt,
+        finishedAt: result.finishedAt,
+        durationMs: result.durationMs,
+        checks: result.checks,
+      });
+      process.stdout.write(`${JSON.stringify({ runId: recorded.id, ...result }, null, 2)}\n`);
+      return result.status === 'fail' ? 1 : 0;
+    }
     if (command === 'photo-scan') {
       const sourceDir = parsed.values.source?.trim();
       if (!sourceDir) {

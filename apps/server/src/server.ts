@@ -11,9 +11,14 @@ import {
   RunLogDb,
   STANDARD_BUDGET_MODEL,
   TOOLKIT_VERSION,
+  analyzeActualBudgetDb,
   analyzeBudgetCsv,
+  buildMealieStarterPack,
+  checkImmichStatus,
+  detectImmichGo,
   inspectBackups,
   migratePhotoLibrary,
+  preloadRecipesToMealie,
   runDiagnostics,
   runPreflight,
   runRestoreDrill,
@@ -499,6 +504,101 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
       runId: recorded.id,
       ...result,
     });
+  });
+
+  app.post('/api/tools/budget/intelligence', async (request, reply) => {
+    const body = asObject(request.body);
+    if (!body) {
+      return reply.code(400).send({ errorCode: 'INVALID_BODY' });
+    }
+    const actualDbPath = parseOptionalString(body.actualDbPath);
+    if (!actualDbPath || actualDbPath === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'MISSING_ACTUAL_DB_PATH' });
+    }
+    const overlapDays = parseOptionalPositiveNumber(body.overlapDays);
+    if (overlapDays === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_OVERLAP_DAYS' });
+    }
+    const duplicateWindowDays =
+      body.duplicateWindowDays === undefined
+        ? undefined
+        : typeof body.duplicateWindowDays === 'number' &&
+            Number.isFinite(body.duplicateWindowDays) &&
+            body.duplicateWindowDays >= 0
+          ? body.duplicateWindowDays
+          : 'INVALID';
+    if (duplicateWindowDays === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_DUPLICATE_WINDOW_DAYS' });
+    }
+    const minRuleOccurrences = parseOptionalPositiveNumber(body.minRuleOccurrences);
+    if (minRuleOccurrences === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_MIN_RULE_OCCURRENCES' });
+    }
+
+    const result = analyzeActualBudgetDb({
+      actualDbPath,
+      overlapDays,
+      duplicateWindowDays,
+      minRuleOccurrences: minRuleOccurrences !== undefined ? Math.round(minRuleOccurrences) : undefined,
+    });
+
+    const recorded = db.recordRun({
+      kind: result.kind,
+      templateVersion: 'local',
+      templateCommit: 'unknown',
+      profile: 'hardware',
+      status: result.status,
+      startedAt: result.startedAt,
+      finishedAt: result.finishedAt,
+      durationMs: result.durationMs,
+      checks: result.checks,
+    });
+
+    return reply.code(200).send({
+      runId: recorded.id,
+      ...result,
+    });
+  });
+
+  app.post('/api/tools/immich/status', async (request, reply) => {
+    const body = asObject(request.body);
+    if (!body) {
+      return reply.code(400).send({ errorCode: 'INVALID_BODY' });
+    }
+    const baseUrl = parseOptionalString(body.baseUrl);
+    if (!baseUrl || baseUrl === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'MISSING_BASE_URL' });
+    }
+    // Ephemeral API key used strictly in memory; never logged or stored.
+    const apiKey = typeof body.apiKey === 'string' && body.apiKey.trim().length > 0 ? body.apiKey.trim() : undefined;
+    const result = await checkImmichStatus({ baseUrl, apiKey });
+    return reply.code(200).send(result);
+  });
+
+  app.get('/api/tools/immich/go-check', async (_request, reply) => {
+    const status = await detectImmichGo();
+    return reply.code(200).send(status);
+  });
+
+  app.get('/api/tools/mealie/starter-pack', async (_request, reply) => {
+    return reply.code(200).send(buildMealieStarterPack());
+  });
+
+  app.post('/api/tools/mealie/preload', async (request, reply) => {
+    const body = asObject(request.body);
+    if (!body) {
+      return reply.code(400).send({ errorCode: 'INVALID_BODY' });
+    }
+    const baseUrl = parseOptionalString(body.baseUrl);
+    if (!baseUrl || baseUrl === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'MISSING_BASE_URL' });
+    }
+    const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+    if (!apiKey) {
+      return reply.code(400).send({ errorCode: 'MISSING_API_KEY' });
+    }
+    const result = await preloadRecipesToMealie({ baseUrl, apiKey });
+    return reply.code(200).send(result);
   });
 
   app.get('/api/runs', async (request, reply) => {

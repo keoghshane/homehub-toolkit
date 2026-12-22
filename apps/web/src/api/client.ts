@@ -276,3 +276,57 @@ export function runBudgetAnalyze(req: {
     }),
   });
 }
+
+export function runBudgetIntel(req: {
+  actualDbPath: string;
+  overlapDays?: number;
+  duplicateWindowDays?: number;
+  minRuleOccurrences?: number;
+}): Promise<import('./types').BudgetIntelResponse> {
+  return requestJson('/api/tools/budget/intelligence', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      actualDbPath: req.actualDbPath.trim(),
+      ...(req.overlapDays !== undefined ? { overlapDays: req.overlapDays } : {}),
+      ...(req.duplicateWindowDays !== undefined ? { duplicateWindowDays: req.duplicateWindowDays } : {}),
+      ...(req.minRuleOccurrences !== undefined ? { minRuleOccurrences: req.minRuleOccurrences } : {}),
+    }),
+  });
+}
+
+export function fetchImmichGoStatus(): Promise<import('./types').ImmichGoStatus> {
+  return requestJson('/api/tools/immich/go-check');
+}
+
+export function checkImmichApiStatus(req: {
+  baseUrl: string;
+  apiKey?: string;
+}): Promise<import('./types').ImmichStatusResponse> {
+  return requestJson('/api/tools/immich/status', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      baseUrl: req.baseUrl.trim(),
+      ...(req.apiKey?.trim() ? { apiKey: req.apiKey.trim() } : {}),
+    }),
+  });
+}
+
+export function fetchMealieStarterPack(): Promise<import('./types').MealieStarterPack> {
+  return requestJson('/api/tools/mealie/starter-pack');
+}
+
+export function preloadMealieRecipes(req: {
+  baseUrl: string;
+  apiKey: string;
+}): Promise<import('./types').MealiePreloadResult> {
+  return requestJson('/api/tools/mealie/preload', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      baseUrl: req.baseUrl.trim(),
+      apiKey: req.apiKey.trim(),
+    }),
+  });
+}

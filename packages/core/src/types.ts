@@ -10,7 +10,8 @@ export type RunKind =
   | 'backup_inspect'
   | 'restore_drill'
   | 'photo_migration'
-  | 'budget_check';
+  | 'budget_check'
+  | 'budget_intel';
 
 /**
  * Strict allowlisted operational check record.

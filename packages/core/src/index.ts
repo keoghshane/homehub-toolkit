@@ -9,5 +9,8 @@ export * from './backup-coverage.js';
 export * from './restore-drill.js';
 export * from './photo-migration.js';
 export * from './budget-assistant.js';
+export * from './budget-intelligence.js';
+export * from './immich-integration.js';
+export * from './mealie-starter.js';
 export * from './db.js';
 export { runCli } from './cli.js';

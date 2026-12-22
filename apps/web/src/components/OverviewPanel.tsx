@@ -30,6 +30,7 @@ export type NavSection =
   | 'runs'
   | 'photos'
   | 'budget'
+  | 'mealie'
   | 'settings';
 
 export interface BatchStepError {
@@ -95,6 +96,11 @@ function getRecentCheckMeta(run: RunSummary): {
         title: 'Budget check',
         subtitle: 'Offline CSV statement analysis and reconciliation',
       };
+    case 'budget_intel':
+      return {
+        title: 'Budget intelligence',
+        subtitle: 'SimpleFIN duplicate scan, rule suggestions & go-forward budget',
+      };
     case 'preflight':
       return {
         title: 'Preflight',
@@ -114,6 +120,8 @@ function getRecentCheckIcon(kind: RunSummary['kind']) {
     case 'photo_migration':
       return <ImageIcon size={17} />;
     case 'budget_check':
+      return <BarChart3Icon size={17} />;
+    case 'budget_intel':
       return <BarChart3Icon size={17} />;
     case 'preflight':
       return <ClipboardCheckIcon size={17} />;
@@ -991,11 +999,28 @@ export function OverviewPanel({
                 <div>
                   <div className="status-row-title">Budget assistant</div>
                   <div className="status-row-desc">
-                    Preview the standard budget model, analyze CSV statements and check account reconciliation.
+                    Reconcile ledgers, flag SimpleFIN overlap duplicates, suggest rules and project monthly budgets.
                   </div>
                 </div>
               </div>
               <button type="button" className="quiet-link" onClick={() => onNavigate('budget')}>
+                Open →
+              </button>
+            </div>
+
+            <div className="status-row">
+              <div className="status-row-main">
+                <span className="status-row-icon">
+                  <ClipboardCheckIcon size={18} />
+                </span>
+                <div>
+                  <div className="status-row-title">Mealie starter pack</div>
+                  <div className="status-row-desc">
+                    Preview a 7-day dinner plan with aisle-grouped shopping list and optional Mealie API preload.
+                  </div>
+                </div>
+              </div>
+              <button type="button" className="quiet-link" onClick={() => onNavigate('mealie')}>
                 Open →
               </button>
             </div>

@@ -34,6 +34,7 @@ import {
 } from './components/Icons';
 import { OverviewPanel, type BatchStepError, type NavSection } from './components/OverviewPanel';
 import { BudgetAssistantPanel } from './components/BudgetAssistantPanel';
+import { MealieStarterPanel } from './components/MealieStarterPanel';
 import { PhotoMigrationPanel } from './components/PhotoMigrationPanel';
 import { PreflightPanel } from './components/PreflightPanel';
 import { RunsPanel } from './components/RunsPanel';
@@ -50,6 +51,7 @@ const VIEW_TITLES: Record<NavSection, string> = {
   runs: 'Run History',
   photos: 'Photo Migration',
   budget: 'Budget Assistant',
+  mealie: 'Mealie Starter',
   settings: 'Settings',
 };
 
@@ -357,6 +359,17 @@ export function App() {
 
           <button
             type="button"
+            className={`nav-item ${activeNav === 'mealie' ? 'nav-item-active' : ''}`}
+            onClick={() => setActiveNav('mealie')}
+          >
+            <span className="nav-icon">
+              <LayersIcon size={18} />
+            </span>
+            <span>Mealie Starter</span>
+          </button>
+
+          <button
+            type="button"
             className={`nav-item ${activeNav === 'settings' ? 'nav-item-active' : ''}`}
             onClick={() => setActiveNav('settings')}
           >
@@ -495,6 +508,8 @@ export function App() {
           {activeNav === 'budget' ? (
             <BudgetAssistantPanel onRunCompleted={handleRunCompleted} />
           ) : null}
+
+          {activeNav === 'mealie' ? <MealieStarterPanel /> : null}
 
           {activeNav === 'settings' ? (
             <SettingsPanel

@@ -20,6 +20,8 @@ function formatRunKindTitle(kind: RunKind): string {
       return 'Photo migration';
     case 'budget_check':
       return 'Budget check';
+    case 'budget_intel':
+      return 'Budget intelligence';
     case 'preflight':
       return 'Preflight';
   }
@@ -36,6 +38,8 @@ function getRunIcon(kind: RunKind) {
     case 'photo_migration':
       return <ClipboardCheckIcon size={16} />;
     case 'budget_check':
+      return <ClipboardCheckIcon size={16} />;
+    case 'budget_intel':
       return <ClipboardCheckIcon size={16} />;
     case 'preflight':
       return <ClipboardCheckIcon size={16} />;
@@ -136,6 +140,7 @@ export function RunsPanel({ refreshToken }: { refreshToken: number }) {
                 <option value="restore_drill">Recovery test</option>
                 <option value="photo_migration">Photo migration</option>
                 <option value="budget_check">Budget check</option>
+                <option value="budget_intel">Budget intelligence</option>
               </select>
 
               <select

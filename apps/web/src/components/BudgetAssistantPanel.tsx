@@ -2,6 +2,7 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { describeApiError, fetchBudgetModel, runBudgetAnalyze } from '../api/client';
 import type { BudgetAnalyzeResponse, BudgetModelBlueprint } from '../api/types';
 import { ChecksTable } from './ChecksTable';
+import { LedgerIntelligenceCard } from './LedgerIntelligenceCard';
 import { StatusPill } from './StatusPill';
 
 function formatMoney(cents: number): string {
@@ -101,6 +102,8 @@ export function BudgetAssistantPanel({ onRunCompleted }: { onRunCompleted: () =>
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <LedgerIntelligenceCard onRunCompleted={onRunCompleted} />
+
       <form className="card" onSubmit={handleAnalyze}>
         <div className="card-header">
           <div className="card-title-row">

@@ -88,13 +88,30 @@ node packages/core/dist/cli.js backup-inspect --template /srv/hub/client-hub-tem
 
 # Level 3 ephemeral SQL restore drill (isolated network-free tmpfs Postgres container)
 node packages/core/dist/cli.js restore-drill --template /srv/hub/client-hub-template [--data-dir /srv/hub/data] [--timeout-ms <ms>]
+
+# Photo migration (read-only scan or non-destructive copy with SHA-256 parity) & immich-go check
+node packages/core/dist/cli.js photo-scan --source /path/to/photos [--no-hash]
+node packages/core/dist/cli.js photo-migrate --source /path/to/photos --dest /srv/hub/data/immich/import [--layout preserve|by-year-month]
+node packages/core/dist/cli.js immich-go-check
+
+# Budget blueprint, CSV check, and read-only Actual Budget db.sqlite intelligence
+node packages/core/dist/cli.js budget-model
+node packages/core/dist/cli.js budget-analyze --csv /path/to/statement.csv [--starting-balance 1000] [--expected-ending 1200]
+node packages/core/dist/cli.js budget-intel --actual-db /path/to/db.sqlite [--overlap-days 90] [--dup-window-days 3]
+
+# Mealie 7-day dinner starter pack JSON
+node packages/core/dist/cli.js mealie-pack
 ```
 
 ## API Endpoints (`127.0.0.1:4310`)
 
-- `GET /api/health` — service status, toolkit version, pinned template version, bind host, diagnostics/restore lock states, `uiServed`
+- `GET /api/health` — service status, toolkit version, pinned template version, bind host, lock states, `uiServed`
 - `POST /api/preflight` — template, git tag/commit, 4-tier `.env` schema, `db-dumps` ownership, and VM profile check
 - `POST /api/diagnostics/run` — single-lock `scripts/healthcheck.sh --dry-run` (plus `--skip-smart` for `vm`) with normalized checks and safe numeric metrics (`containers`, `diskRoot`)
 - `POST /api/backups/inspect` — L1/L2 archive inspection for latest `immich-postgres-*.sql.gz` and `paperless-db-*.sql.gz`, plus read-only local restic and Backrest offsite metadata (`remoteProbed: false`)
 - `POST /api/backups/restore-drill` — single-lock Level 3 ephemeral SQL restore drill into isolated, network-free tmpfs PostgreSQL containers (`provesSqlRestore`, `provesApplicationRecovery: false`)
+- `POST /api/tools/photos/scan` & `POST /api/tools/photos/migrate` — non-destructive photo library scan and copy with SHA-256 parity
+- `GET /api/tools/immich/go-check` & `POST /api/tools/immich/status` — `immich-go` availability check and read-only Immich API ping/statistics (in-memory API key only)
+- `GET /api/tools/budget/model`, `POST /api/tools/budget/analyze`, & `POST /api/tools/budget/intelligence` — 15-group/40-category blueprint, offline CSV check, and read-only `db.sqlite` reconciliation, SimpleFIN overlap duplicate detection, rule suggestions, and go-forward budget
+- `GET /api/tools/mealie/starter-pack` & `POST /api/tools/mealie/preload` — 7-day starter dinner pack JSON and optional Mealie API preload (in-memory token only)
 - `GET /api/runs` & `GET /api/runs/:id` — paginated SQLite run log (`./data/toolkit.db`)
