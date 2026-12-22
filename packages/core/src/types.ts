@@ -4,7 +4,14 @@ export const COMPATIBLE_TEMPLATE_VERSION = 'v1.1.1';
 export type Profile = 'hardware' | 'vm';
 export type CheckStatus = 'pass' | 'warn' | 'fail' | 'skip';
 export type RunStatus = 'pass' | 'warn' | 'fail';
-export type RunKind = 'preflight' | 'diagnostics' | 'backup_inspect' | 'restore_drill';
+export type RunKind =
+  | 'preflight'
+  | 'diagnostics'
+  | 'backup_inspect'
+  | 'restore_drill'
+  | 'photo_migration'
+  | 'budget_check'
+  | 'budget_intel';
 
 /**
  * Strict allowlisted operational check record.

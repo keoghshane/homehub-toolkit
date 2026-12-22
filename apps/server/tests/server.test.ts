@@ -347,4 +347,101 @@ describe('Fastify server API and loopback binding', () => {
       rmSync(rootDir, { recursive: true, force: true });
     }
   });
+
+  it('serves photo migration and budget assistant tool endpoints with overlap locking and zero raw leakage', async () => {
+    const rootDir = mkdtempSync(path.join(os.tmpdir(), 'homehub-tools-test-'));
+    const photoSrc = path.join(rootDir, 'src-photos');
+    const photoDst = path.join(rootDir, 'dst-photos');
+    const dbPath = path.join(rootDir, 'toolkit.db');
+    mkdirSync(photoSrc, { recursive: true });
+    writeFileSync(path.join(photoSrc, 'family_private_shot.jpg'), Buffer.from('IMG_BYTES_12345'));
+
+    const { app, photoLock } = buildServer({ dbPath, webDistDir: null });
+    try {
+      const scanRes = await app.inject({
+        method: 'POST',
+        url: '/api/tools/photos/scan',
+        payload: { sourceDir: photoSrc, computeHashes: true },
+      });
+      assert.equal(scanRes.statusCode, 200);
+      assert.equal(scanRes.json().mediaFiles, 1);
+      assert.equal(scanRes.body.includes('family_private_shot'), false);
+
+      // Disabled-by-default 403 gating for mutating & token-bearing endpoints
+      const disabledMigrateRes = await app.inject({
+        method: 'POST',
+        url: '/api/tools/photos/migrate',
+        payload: { sourceDir: photoSrc, destDir: photoDst, layout: 'preserve' },
+      });
+      assert.equal(disabledMigrateRes.statusCode, 403);
+      assert.equal(disabledMigrateRes.json().errorCode, 'OPERATOR_MUTATIONS_DISABLED');
+
+      const disabledImmichRes = await app.inject({
+        method: 'POST',
+        url: '/api/tools/immich/status',
+        payload: { baseUrl: 'http://127.0.0.1:2283' },
+      });
+      assert.equal(disabledImmichRes.statusCode, 403);
+      assert.equal(disabledImmichRes.json().errorCode, 'OPERATOR_API_CALLS_DISABLED');
+
+      const disabledMealieRes = await app.inject({
+        method: 'POST',
+        url: '/api/tools/mealie/preload',
+        payload: { baseUrl: 'http://127.0.0.1:9925', apiKey: 'test-token' },
+      });
+      assert.equal(disabledMealieRes.statusCode, 403);
+      assert.equal(disabledMealieRes.json().errorCode, 'OPERATOR_API_CALLS_DISABLED');
+
+      const prevMutate = process.env.TOOLKIT_ALLOW_OPERATOR_MUTATIONS;
+      process.env.TOOLKIT_ALLOW_OPERATOR_MUTATIONS = '1';
+      try {
+        photoLock.tryAcquire();
+        const lockedRes = await app.inject({
+          method: 'POST',
+          url: '/api/tools/photos/migrate',
+          payload: { sourceDir: photoSrc, destDir: photoDst, layout: 'preserve' },
+        });
+        assert.equal(lockedRes.statusCode, 409);
+        assert.equal(lockedRes.json().errorCode, 'PHOTO_MIGRATION_ALREADY_RUNNING');
+        photoLock.release();
+
+        const migrateRes = await app.inject({
+          method: 'POST',
+          url: '/api/tools/photos/migrate',
+          payload: { sourceDir: photoSrc, destDir: photoDst, layout: 'preserve' },
+        });
+        assert.equal(migrateRes.statusCode, 200);
+        assert.equal(migrateRes.json().copiedFiles, 1);
+        assert.equal(migrateRes.json().originalsPreserved, true);
+      } finally {
+        if (prevMutate === undefined) {
+          delete process.env.TOOLKIT_ALLOW_OPERATOR_MUTATIONS;
+        } else {
+          process.env.TOOLKIT_ALLOW_OPERATOR_MUTATIONS = prevMutate;
+        }
+      }
+
+      const modelRes = await app.inject({ method: 'GET', url: '/api/tools/budget/model' });
+      assert.equal(modelRes.statusCode, 200);
+      assert.ok(Array.isArray(modelRes.json().groups));
+
+      const privateMemo = 'PRIVATE_ACCOUNT_MEMO_112233';
+      const analyzeRes = await app.inject({
+        method: 'POST',
+        url: '/api/tools/budget/analyze',
+        payload: {
+          csvText: `Date,Description,Amount\n2026-12-01,"${privateMemo}",-42.00\n2026-12-02,"Employer Payroll",1000.00`,
+          startingBalanceCents: 10000,
+          expectedEndingBalanceCents: 105800,
+        },
+      });
+      assert.equal(analyzeRes.statusCode, 200);
+      assert.equal(analyzeRes.json().transactionCount, 2);
+      assert.equal(analyzeRes.json().reconciliation.status, 'balanced');
+      assert.equal(analyzeRes.body.includes(privateMemo), false);
+    } finally {
+      await app.close();
+      rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -4,14 +4,26 @@ import {
   DEFAULT_DB_PATH,
   DiagnosticsLock,
   DiagnosticsOverlapError,
+  PhotoMigrationLock,
+  PhotoMigrationOverlapError,
   RestoreDrillLock,
   RestoreDrillOverlapError,
   RunLogDb,
+  STANDARD_BUDGET_MODEL,
   TOOLKIT_VERSION,
+  analyzeActualBudgetDb,
+  analyzeBudgetCsv,
+  buildMealieStarterPack,
+  checkImmichStatus,
+  detectImmichGo,
   inspectBackups,
+  migratePhotoLibrary,
+  preloadRecipesToMealie,
   runDiagnostics,
   runPreflight,
   runRestoreDrill,
+  scanPhotoLibrary,
+  type PhotoLayout,
   type Profile,
   type RestoreDrillExecutor,
 } from '@homehub-toolkit/core';
@@ -28,6 +40,7 @@ export interface BuildServerOptions {
   dbPath?: string;
   lock?: DiagnosticsLock;
   restoreLock?: RestoreDrillLock;
+  photoLock?: PhotoMigrationLock;
   restoreDrillExecutor?: RestoreDrillExecutor;
   /**
    * Directory containing the prebuilt `apps/web/dist` bundle.
@@ -46,6 +59,7 @@ export interface ServerBundle {
   db: RunLogDb;
   lock: DiagnosticsLock;
   restoreLock: RestoreDrillLock;
+  photoLock: PhotoMigrationLock;
   uiServed: boolean;
 }
 
@@ -110,6 +124,7 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
   const db = new RunLogDb(dbPath);
   const lock = options.lock ?? new DiagnosticsLock();
   const restoreLock = options.restoreLock ?? new RestoreDrillLock();
+  const photoLock = options.photoLock ?? new PhotoMigrationLock();
   let uiServed = false;
 
   // Logger disabled so request payloads, env values, or error strings are never written to stdout.
@@ -146,6 +161,7 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
       bindHost: LOOPBACK_HOST,
       diagnosticsRunning: lock.isLocked(),
       restoreDrillRunning: restoreLock.isLocked(),
+      photoMigrationRunning: photoLock.isLocked(),
       uiServed,
     };
   });
@@ -351,6 +367,264 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
     }
   });
 
+  app.post('/api/tools/photos/scan', async (request, reply) => {
+    const body = asObject(request.body);
+    if (!body) {
+      return reply.code(400).send({ errorCode: 'INVALID_BODY' });
+    }
+    const sourceDir = parseOptionalString(body.sourceDir);
+    if (!sourceDir || sourceDir === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'MISSING_SOURCE_DIR' });
+    }
+    const computeHashes = body.computeHashes !== false;
+
+    const result = await scanPhotoLibrary({
+      sourceDir,
+      computeHashes,
+    });
+
+    const recorded = db.recordRun({
+      kind: result.kind,
+      templateVersion: 'local',
+      templateCommit: 'unknown',
+      profile: 'hardware',
+      status: result.status,
+      startedAt: result.startedAt,
+      finishedAt: result.finishedAt,
+      durationMs: result.durationMs,
+      checks: result.checks,
+    });
+
+    return reply.code(200).send({
+      runId: recorded.id,
+      ...result,
+    });
+  });
+
+  app.post('/api/tools/photos/migrate', async (request, reply) => {
+    if (process.env.TOOLKIT_ALLOW_OPERATOR_MUTATIONS !== '1') {
+      return reply.code(403).send({
+        errorCode: 'OPERATOR_MUTATIONS_DISABLED',
+        message: 'Mutating operator workflows are disabled. Set TOOLKIT_ALLOW_OPERATOR_MUTATIONS=1 to enable file copies.',
+      });
+    }
+    const body = asObject(request.body);
+    if (!body) {
+      return reply.code(400).send({ errorCode: 'INVALID_BODY' });
+    }
+    const sourceDir = parseOptionalString(body.sourceDir);
+    if (!sourceDir || sourceDir === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'MISSING_SOURCE_DIR' });
+    }
+    const destDir = parseOptionalString(body.destDir);
+    if (!destDir || destDir === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'MISSING_DEST_DIR' });
+    }
+    const rawLayout = body.layout;
+    if (rawLayout !== undefined && rawLayout !== 'preserve' && rawLayout !== 'by-year-month') {
+      return reply.code(400).send({ errorCode: 'INVALID_LAYOUT' });
+    }
+    const layout: PhotoLayout = rawLayout === 'by-year-month' ? 'by-year-month' : 'preserve';
+
+    try {
+      const result = await migratePhotoLibrary({
+        sourceDir,
+        destDir,
+        layout,
+        lock: photoLock,
+      });
+
+      const recorded = db.recordRun({
+        kind: result.kind,
+        templateVersion: 'local',
+        templateCommit: 'unknown',
+        profile: 'hardware',
+        status: result.status,
+        startedAt: result.startedAt,
+        finishedAt: result.finishedAt,
+        durationMs: result.durationMs,
+        checks: result.checks,
+      });
+
+      return reply.code(200).send({
+        runId: recorded.id,
+        ...result,
+      });
+    } catch (err: unknown) {
+      if (err instanceof PhotoMigrationOverlapError) {
+        return reply.code(409).send({
+          errorCode: err.errorCode,
+        });
+      }
+      throw err;
+    }
+  });
+
+  app.get('/api/tools/budget/model', async (_request, reply) => {
+    return reply.code(200).send(STANDARD_BUDGET_MODEL);
+  });
+
+  app.post('/api/tools/budget/analyze', { bodyLimit: 6 * 1024 * 1024 }, async (request, reply) => {
+    const body = asObject(request.body);
+    if (!body) {
+      return reply.code(400).send({ errorCode: 'INVALID_BODY' });
+    }
+    const csvPath = parseOptionalString(body.csvPath);
+    if (csvPath === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_CSV_PATH' });
+    }
+    const csvText = typeof body.csvText === 'string' && body.csvText.length > 0 ? body.csvText : undefined;
+    if (!csvPath && !csvText) {
+      return reply.code(400).send({ errorCode: 'MISSING_CSV_INPUT' });
+    }
+
+    const startingBalanceCents =
+      typeof body.startingBalanceCents === 'number' && Number.isInteger(body.startingBalanceCents)
+        ? body.startingBalanceCents
+        : null;
+    const expectedEndingBalanceCents =
+      typeof body.expectedEndingBalanceCents === 'number' && Number.isInteger(body.expectedEndingBalanceCents)
+        ? body.expectedEndingBalanceCents
+        : null;
+
+    const result = await analyzeBudgetCsv({
+      csvPath,
+      csvText,
+      startingBalanceCents,
+      expectedEndingBalanceCents,
+    });
+
+    const recorded = db.recordRun({
+      kind: result.kind,
+      templateVersion: 'local',
+      templateCommit: 'unknown',
+      profile: 'hardware',
+      status: result.status,
+      startedAt: result.startedAt,
+      finishedAt: result.finishedAt,
+      durationMs: result.durationMs,
+      checks: result.checks,
+    });
+
+    return reply.code(200).send({
+      runId: recorded.id,
+      ...result,
+    });
+  });
+
+  app.post('/api/tools/budget/intelligence', async (request, reply) => {
+    const body = asObject(request.body);
+    if (!body) {
+      return reply.code(400).send({ errorCode: 'INVALID_BODY' });
+    }
+    const actualDbPath = parseOptionalString(body.actualDbPath);
+    if (!actualDbPath || actualDbPath === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'MISSING_ACTUAL_DB_PATH' });
+    }
+    const overlapDays = parseOptionalPositiveNumber(body.overlapDays);
+    if (overlapDays === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_OVERLAP_DAYS' });
+    }
+    const duplicateWindowDays =
+      body.duplicateWindowDays === undefined
+        ? undefined
+        : typeof body.duplicateWindowDays === 'number' &&
+            Number.isFinite(body.duplicateWindowDays) &&
+            body.duplicateWindowDays >= 0
+          ? body.duplicateWindowDays
+          : 'INVALID';
+    if (duplicateWindowDays === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_DUPLICATE_WINDOW_DAYS' });
+    }
+    const minRuleOccurrences = parseOptionalPositiveNumber(body.minRuleOccurrences);
+    if (minRuleOccurrences === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'INVALID_MIN_RULE_OCCURRENCES' });
+    }
+
+    const result = analyzeActualBudgetDb({
+      actualDbPath,
+      overlapDays,
+      duplicateWindowDays,
+      minRuleOccurrences: minRuleOccurrences !== undefined ? Math.round(minRuleOccurrences) : undefined,
+    });
+
+    const recorded = db.recordRun({
+      kind: result.kind,
+      templateVersion: 'local',
+      templateCommit: 'unknown',
+      profile: 'hardware',
+      status: result.status,
+      startedAt: result.startedAt,
+      finishedAt: result.finishedAt,
+      durationMs: result.durationMs,
+      checks: result.checks,
+    });
+
+    return reply.code(200).send({
+      runId: recorded.id,
+      ...result,
+    });
+  });
+
+  app.post('/api/tools/immich/status', async (request, reply) => {
+    if (process.env.TOOLKIT_ENABLE_OPERATOR_API_CALLS !== '1') {
+      return reply.code(403).send({
+        errorCode: 'OPERATOR_API_CALLS_DISABLED',
+        message: 'Token-bearing API calls are disabled in the web console. Set TOOLKIT_ENABLE_OPERATOR_API_CALLS=1 on the server to enable.',
+      });
+    }
+    const body = asObject(request.body);
+    if (!body) {
+      return reply.code(400).send({ errorCode: 'INVALID_BODY' });
+    }
+    const baseUrl = parseOptionalString(body.baseUrl);
+    if (!baseUrl || baseUrl === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'MISSING_BASE_URL' });
+    }
+    // Ephemeral API key used strictly in memory; never logged or stored.
+    const apiKey = typeof body.apiKey === 'string' && body.apiKey.trim().length > 0 ? body.apiKey.trim() : undefined;
+    const result = await checkImmichStatus({ baseUrl, apiKey });
+    return reply.code(200).send(result);
+  });
+
+  app.get('/api/tools/immich/go-check', async (_request, reply) => {
+    const status = await detectImmichGo();
+    return reply.code(200).send(status);
+  });
+
+  app.get('/api/tools/mealie/starter-pack', async (_request, reply) => {
+    return reply.code(200).send(buildMealieStarterPack());
+  });
+
+  app.post('/api/tools/mealie/preload', async (request, reply) => {
+    if (process.env.TOOLKIT_ENABLE_OPERATOR_API_CALLS !== '1') {
+      return reply.code(403).send({
+        errorCode: 'OPERATOR_API_CALLS_DISABLED',
+        message: 'Token-bearing API calls are disabled in the web console. Set TOOLKIT_ENABLE_OPERATOR_API_CALLS=1 on the server to enable.',
+      });
+    }
+    if (process.env.TOOLKIT_ALLOW_OPERATOR_MUTATIONS !== '1') {
+      return reply.code(403).send({
+        errorCode: 'OPERATOR_MUTATIONS_DISABLED',
+        message: 'Mutating operator workflows are disabled. Set TOOLKIT_ALLOW_OPERATOR_MUTATIONS=1 to enable recipe preloading.',
+      });
+    }
+    const body = asObject(request.body);
+    if (!body) {
+      return reply.code(400).send({ errorCode: 'INVALID_BODY' });
+    }
+    const baseUrl = parseOptionalString(body.baseUrl);
+    if (!baseUrl || baseUrl === 'INVALID') {
+      return reply.code(400).send({ errorCode: 'MISSING_BASE_URL' });
+    }
+    const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+    if (!apiKey) {
+      return reply.code(400).send({ errorCode: 'MISSING_API_KEY' });
+    }
+    const result = await preloadRecipesToMealie({ baseUrl, apiKey });
+    return reply.code(200).send(result);
+  });
+
   app.get('/api/runs', async (request, reply) => {
     const query = asObject(request.query) ?? {};
     const limitRaw = query.limit !== undefined ? Number(query.limit) : 50;
@@ -385,7 +659,7 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
 
   uiServed = registerStaticUi(app, resolvedWebDistDir);
 
-  return { app, db, lock, restoreLock, uiServed };
+  return { app, db, lock, restoreLock, photoLock, uiServed };
 }
 
 /**

@@ -33,6 +33,9 @@ import {
   SettingsIcon,
 } from './components/Icons';
 import { OverviewPanel, type BatchStepError, type NavSection } from './components/OverviewPanel';
+import { BudgetAssistantPanel } from './components/BudgetAssistantPanel';
+import { MealieStarterPanel } from './components/MealieStarterPanel';
+import { PhotoMigrationPanel } from './components/PhotoMigrationPanel';
 import { PreflightPanel } from './components/PreflightPanel';
 import { RunsPanel } from './components/RunsPanel';
 import { SettingsPanel } from './components/SettingsPanel';
@@ -46,6 +49,9 @@ const VIEW_TITLES: Record<NavSection, string> = {
   backups: 'Backups & Recovery',
   diagnostics: 'Diagnostics',
   runs: 'Run History',
+  photos: 'Photo Migration',
+  budget: 'Budget Assistant',
+  mealie: 'Mealie Starter',
   settings: 'Settings',
 };
 
@@ -329,19 +335,38 @@ export function App() {
             <span>Run History</span>
           </button>
 
-          <div className="nav-item-disabled" aria-disabled="true" title="Coming later">
+          <button
+            type="button"
+            className={`nav-item ${activeNav === 'photos' ? 'nav-item-active' : ''}`}
+            onClick={() => setActiveNav('photos')}
+          >
             <span className="nav-icon">
               <ImageIcon size={18} />
             </span>
             <span>Photo Migration</span>
-          </div>
+          </button>
 
-          <div className="nav-item-disabled" aria-disabled="true" title="Coming later">
+          <button
+            type="button"
+            className={`nav-item ${activeNav === 'budget' ? 'nav-item-active' : ''}`}
+            onClick={() => setActiveNav('budget')}
+          >
             <span className="nav-icon">
               <BarChart3Icon size={18} />
             </span>
             <span>Budget Assistant</span>
-          </div>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${activeNav === 'mealie' ? 'nav-item-active' : ''}`}
+            onClick={() => setActiveNav('mealie')}
+          >
+            <span className="nav-icon">
+              <LayersIcon size={18} />
+            </span>
+            <span>Mealie Starter</span>
+          </button>
 
           <button
             type="button"
@@ -370,6 +395,10 @@ export function App() {
 
             {health?.restoreDrillRunning ? (
               <StatusPill status="warn" label="Recovery drill locked" />
+            ) : null}
+
+            {health?.photoMigrationRunning ? (
+              <StatusPill status="warn" label="Photo migration locked" />
             ) : null}
 
             <span className="header-version">{health ? `v${health.version}` : 'v0.1.6'}</span>
@@ -468,6 +497,19 @@ export function App() {
           ) : null}
 
           {activeNav === 'runs' ? <RunsPanel refreshToken={runsRefreshToken} /> : null}
+
+          {activeNav === 'photos' ? (
+            <PhotoMigrationPanel
+              serverPhotoRunning={Boolean(health?.photoMigrationRunning)}
+              onRunCompleted={handleRunCompleted}
+            />
+          ) : null}
+
+          {activeNav === 'budget' ? (
+            <BudgetAssistantPanel onRunCompleted={handleRunCompleted} />
+          ) : null}
+
+          {activeNav === 'mealie' ? <MealieStarterPanel /> : null}
 
           {activeNav === 'settings' ? (
             <SettingsPanel
