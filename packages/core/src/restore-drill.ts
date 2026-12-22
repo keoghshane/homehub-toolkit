@@ -74,17 +74,25 @@ export class RestoreDrillLock {
 
 export const defaultRestoreDrillLock = new RestoreDrillLock();
 
+export interface DetectedPostgresImages {
+  immich: string | null;
+  paperless: string | null;
+}
+
 export interface RestoreDrillExecutor {
   checkDockerAvailable(timeoutMs: number): Promise<{
     ok: boolean;
     durationMs: number;
     errorCode: RestoreDockerErrorCode | null;
   }>;
+  hasLocalImage?(image: string, timeoutMs: number): Promise<boolean>;
+  detectLocalPostgresImages?(timeoutMs: number): Promise<DetectedPostgresImages>;
   restoreTargetDump(params: {
     target: 'immich' | 'paperless';
     dumpPath: string;
     image: string;
     isClusterDump: boolean;
+    extraRoles?: readonly string[];
     timeoutMs: number;
   }): Promise<{
     ok: boolean;
@@ -157,14 +165,21 @@ function sanitizeImageRef(raw: string): string | null {
   return cleaned;
 }
 
+const SAFE_ROLE_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_-]{0,62}$/;
+const DRILL_ADMIN_USER = 'drill_admin';
+const IMMICH_IMAGE_PATTERN = /immich.*postgres|pgvecto|vectorchord/i;
+const STANDARD_POSTGRES_IMAGE_PATTERN = /^(?:docker\.io\/library\/)?postgres:/i;
+
+function isInsideDir(rootDir: string, candidatePath: string): boolean {
+  const resolvedRoot = path.resolve(rootDir);
+  const resolvedCandidate = path.resolve(candidatePath);
+  return resolvedCandidate === resolvedRoot || resolvedCandidate.startsWith(resolvedRoot + path.sep);
+}
+
 /**
- * Safely extracts PostgreSQL image tags for Immich and Paperless from a compose.yaml file.
- * Falls back to `postgres:16-alpine` when missing or invalid.
+ * Extracts nullable PostgreSQL image matches for Immich and Paperless from a compose file.
  */
-export function extractPostgresImagesFromCompose(composeContent: string): {
-  immich: string;
-  paperless: string;
-} {
+export function extractComposePostgresMatches(composeContent: string): DetectedPostgresImages {
   let immich: string | null = null;
   let paperless: string | null = null;
 
@@ -221,26 +236,200 @@ export function extractPostgresImagesFromCompose(composeContent: string): {
           continue;
         }
         const normalizedService = currentService.toLowerCase();
-        if (
-          normalizedService === 'immich_postgres' ||
-          normalizedService === 'immich-postgres' ||
-          normalizedService === 'database'
-        ) {
+        const isDbToken = /(?:^|[_-])(postgres|pg|db|database)(?:$|[_-])/.test(normalizedService);
+        const isImmichService =
+          (normalizedService.includes('immich') && isDbToken) ||
+          normalizedService === 'database' ||
+          IMMICH_IMAGE_PATTERN.test(candidate);
+        const isPaperlessService =
+          (normalizedService.includes('paperless') && isDbToken) ||
+          normalizedService === 'db';
+
+        if (isImmichService && !immich) {
           immich = candidate;
-        } else if (
-          normalizedService === 'paperless_db' ||
-          normalizedService === 'paperless-db' ||
-          normalizedService === 'db'
-        ) {
+        } else if (isPaperlessService && !paperless) {
           paperless = candidate;
         }
       }
     }
   }
 
+  return { immich, paperless };
+}
+
+/**
+ * Safely extracts PostgreSQL image tags for Immich and Paperless from a compose.yaml file.
+ * Falls back to `postgres:16-alpine` when missing or invalid.
+ */
+export function extractPostgresImagesFromCompose(composeContent: string): {
+  immich: string;
+  paperless: string;
+} {
+  const matches = extractComposePostgresMatches(composeContent);
   return {
-    immich: immich ?? DEFAULT_POSTGRES_IMAGE,
-    paperless: paperless ?? DEFAULT_POSTGRES_IMAGE,
+    immich: matches.immich ?? DEFAULT_POSTGRES_IMAGE,
+    paperless: matches.paperless ?? DEFAULT_POSTGRES_IMAGE,
+  };
+}
+
+function extractComposeIncludePaths(composeContent: string): string[] {
+  const includes: string[] = [];
+  const lines = composeContent.split(/\r?\n/);
+  let inInclude = false;
+  let includeIndent = -1;
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (trimmed.length === 0 || trimmed.startsWith('#')) {
+      continue;
+    }
+    const indent = rawLine.search(/\S/);
+    if (!inInclude) {
+      if (/^include\s*:\s*(?:#.*)?$/.test(trimmed) && indent === 0) {
+        inInclude = true;
+        includeIndent = indent;
+      }
+      continue;
+    }
+    if (indent <= includeIndent) {
+      inInclude = false;
+      continue;
+    }
+
+    const listMatch = /^-\s*(?:path\s*:\s*)?(.+)$/.exec(trimmed);
+    if (listMatch && listMatch[1]) {
+      let rel = listMatch[1].replace(/\s+#.*$/, '').trim();
+      if ((rel.startsWith('"') && rel.endsWith('"')) || (rel.startsWith("'") && rel.endsWith("'"))) {
+        rel = rel.slice(1, -1).trim();
+      }
+      if (rel.length > 0 && /\.ya?ml$/i.test(rel)) {
+        includes.push(rel);
+      }
+    }
+  }
+
+  return includes;
+}
+
+async function detectComposePostgresImages(templateDir: string): Promise<DetectedPostgresImages> {
+  const result: DetectedPostgresImages = { immich: null, paperless: null };
+  const visited = new Set<string>();
+  const queue: string[] = [
+    'compose.yaml',
+    'compose.yml',
+    'docker-compose.yaml',
+    'docker-compose.yml',
+  ].map((name) => path.join(templateDir, name));
+
+  while (queue.length > 0) {
+    const candidatePath = queue.shift();
+    if (!candidatePath) {
+      continue;
+    }
+    const resolved = path.resolve(candidatePath);
+    if (visited.has(resolved) || !isInsideDir(templateDir, resolved)) {
+      continue;
+    }
+    visited.add(resolved);
+
+    let text: string;
+    try {
+      text = await readFile(resolved, 'utf8');
+    } catch {
+      continue;
+    }
+
+    const matches = extractComposePostgresMatches(text);
+    if (!result.immich && matches.immich) {
+      result.immich = matches.immich;
+    }
+    if (!result.paperless && matches.paperless) {
+      result.paperless = matches.paperless;
+    }
+    if (result.immich && result.paperless) {
+      break;
+    }
+
+    for (const relInclude of extractComposeIncludePaths(text)) {
+      const includeResolved = path.resolve(path.dirname(resolved), relInclude);
+      if (isInsideDir(templateDir, includeResolved) && !visited.has(includeResolved)) {
+        queue.push(includeResolved);
+      }
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Parses `docker ps -a --format '{{.Names}}\t{{.Image}}'` output to locate local Postgres images.
+ */
+export function parseDockerContainerImages(stdout: string): DetectedPostgresImages {
+  let immich: string | null = null;
+  let paperless: string | null = null;
+
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) {
+      continue;
+    }
+    const tabIdx = line.indexOf('\t');
+    if (tabIdx <= 0) {
+      continue;
+    }
+    const name = line.slice(0, tabIdx).trim();
+    const rawImage = line.slice(tabIdx + 1).trim();
+    if (!rawImage || rawImage.includes('<none>')) {
+      continue;
+    }
+    const image = sanitizeImageRef(rawImage);
+    if (!image) {
+      continue;
+    }
+
+    const isImmichContainer =
+      /immich.*(postgres|pg|db|database)|(postgres|pg|db|database).*immich/i.test(name) ||
+      IMMICH_IMAGE_PATTERN.test(image);
+    const isPaperlessContainer =
+      /paperless.*(postgres|pg|db|database)|(postgres|pg|db|database).*paperless/i.test(name) &&
+      /postgres/i.test(image);
+
+    if (isImmichContainer && !immich) {
+      immich = image;
+    } else if (isPaperlessContainer && !paperless) {
+      paperless = image;
+    }
+  }
+
+  return { immich, paperless };
+}
+
+/**
+ * Parses `docker images --format '{{.Repository}}:{{.Tag}}'` output as a secondary cached-image fallback.
+ */
+export function parseDockerImageList(stdout: string): DetectedPostgresImages {
+  let immichSpecialized: string | null = null;
+  let firstStandardPostgres: string | null = null;
+
+  for (const rawLine of stdout.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.includes('<none>')) {
+      continue;
+    }
+    const image = sanitizeImageRef(line);
+    if (!image) {
+      continue;
+    }
+    if (IMMICH_IMAGE_PATTERN.test(image) && !immichSpecialized) {
+      immichSpecialized = image;
+    } else if (STANDARD_POSTGRES_IMAGE_PATTERN.test(image) && !firstStandardPostgres) {
+      firstStandardPostgres = image;
+    }
+  }
+
+  return {
+    immich: immichSpecialized ?? firstStandardPostgres,
+    paperless: firstStandardPostgres,
   };
 }
 
@@ -283,7 +472,7 @@ async function querySingleDbTableCount(
         containerName,
         'psql',
         '-U',
-        'postgres',
+        DRILL_ADMIN_USER,
         '-d',
         dbName,
         '-t',
@@ -315,9 +504,9 @@ async function listNonTemplateDatabases(containerName: string, timeoutMs: number
         containerName,
         'psql',
         '-U',
-        'postgres',
+        DRILL_ADMIN_USER,
         '-d',
-        'postgres',
+        'drill',
         '-t',
         '-A',
         '-v',
@@ -340,6 +529,40 @@ async function listNonTemplateDatabases(containerName: string, timeoutMs: number
   }
 }
 
+async function ensureRolesExist(
+  containerName: string,
+  roles: readonly string[],
+  timeoutMs: number,
+): Promise<void> {
+  const uniqueRoles = new Set<string>(['postgres', 'immich', 'paperless']);
+  for (const role of roles) {
+    const trimmed = role.trim();
+    if (trimmed && trimmed !== DRILL_ADMIN_USER && SAFE_ROLE_NAME_PATTERN.test(trimmed)) {
+      uniqueRoles.add(trimmed);
+    }
+  }
+
+  for (const role of uniqueRoles) {
+    if (!SAFE_ROLE_NAME_PATTERN.test(role) || role === DRILL_ADMIN_USER) {
+      continue;
+    }
+    const sql = `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${role}') THEN CREATE ROLE "${role}" WITH LOGIN SUPERUSER; END IF; END $$;`;
+    try {
+      await execFileAsync(
+        'docker',
+        ['exec', containerName, 'psql', '-U', DRILL_ADMIN_USER, '-d', 'drill', '-v', 'ON_ERROR_STOP=1', '-c', sql],
+        {
+          timeout: Math.max(2_000, Math.min(8_000, timeoutMs)),
+          maxBuffer: 16 * 1024,
+          env: minimalSafeSubprocessEnv(),
+        },
+      );
+    } catch {
+      // Best-effort role pre-creation; restore step reports authoritative failure if needed
+    }
+  }
+}
+
 function streamDumpIntoPsql(params: {
   dumpPath: string;
   containerName: string;
@@ -354,7 +577,7 @@ function streamDumpIntoPsql(params: {
     const gunzip = createGunzip();
     const child = spawn(
       'docker',
-      ['exec', '-i', params.containerName, 'psql', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', params.targetDb],
+      ['exec', '-i', params.containerName, 'psql', '-v', 'ON_ERROR_STOP=1', '-U', DRILL_ADMIN_USER, '-d', params.targetDb],
       {
         env: minimalSafeSubprocessEnv(),
         stdio: ['pipe', 'ignore', 'ignore'],
@@ -429,6 +652,70 @@ export function createDockerRestoreExecutor(): RestoreDrillExecutor {
       }
     },
 
+    async hasLocalImage(image: string, timeoutMs: number): Promise<boolean> {
+      const safe = sanitizeImageRef(image);
+      if (!safe) {
+        return false;
+      }
+      try {
+        await execFileAsync('docker', ['image', 'inspect', '--format', '{{.Id}}', safe], {
+          timeout: Math.min(8_000, Math.max(1_000, timeoutMs)),
+          maxBuffer: 64 * 1024,
+          env: minimalSafeSubprocessEnv(),
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+
+    async detectLocalPostgresImages(timeoutMs: number): Promise<DetectedPostgresImages> {
+      const result: DetectedPostgresImages = { immich: null, paperless: null };
+      const boundedTimeout = Math.min(8_000, Math.max(1_000, timeoutMs));
+
+      try {
+        const { stdout } = await execFileAsync(
+          'docker',
+          ['ps', '-a', '--format', '{{.Names}}\t{{.Image}}'],
+          {
+            timeout: boundedTimeout,
+            maxBuffer: 256 * 1024,
+            env: minimalSafeSubprocessEnv(),
+          },
+        );
+        const fromContainers = parseDockerContainerImages(stdout);
+        result.immich = fromContainers.immich;
+        result.paperless = fromContainers.paperless;
+      } catch {
+        // Continue to cached docker images fallback
+      }
+
+      if (!result.immich || !result.paperless) {
+        try {
+          const { stdout } = await execFileAsync(
+            'docker',
+            ['images', '--format', '{{.Repository}}:{{.Tag}}'],
+            {
+              timeout: boundedTimeout,
+              maxBuffer: 256 * 1024,
+              env: minimalSafeSubprocessEnv(),
+            },
+          );
+          const fromImages = parseDockerImageList(stdout);
+          if (!result.immich) {
+            result.immich = fromImages.immich;
+          }
+          if (!result.paperless) {
+            result.paperless = fromImages.paperless;
+          }
+        } catch {
+          // Return whatever was discovered
+        }
+      }
+
+      return result;
+    },
+
     async restoreTargetDump(params) {
       const start = Date.now();
       const deadlineMs = start + Math.max(5_000, params.timeoutMs);
@@ -465,7 +752,7 @@ export function createDockerRestoreExecutor(): RestoreDrillExecutor {
             '--tmpfs',
             '/var/lib/postgresql/data:rw,noexec,nosuid',
             '-e',
-            'POSTGRES_USER=postgres',
+            `POSTGRES_USER=${DRILL_ADMIN_USER}`,
             '-e',
             `POSTGRES_PASSWORD=${ephemeralPassword}`,
             '-e',
@@ -485,7 +772,7 @@ export function createDockerRestoreExecutor(): RestoreDrillExecutor {
         let ready = false;
         while (Date.now() < readyDeadline) {
           try {
-            await execFileAsync('docker', ['exec', containerName, 'pg_isready', '-U', 'postgres'], {
+            await execFileAsync('docker', ['exec', containerName, 'pg_isready', '-U', DRILL_ADMIN_USER, '-d', 'drill'], {
               timeout: 3_000,
               maxBuffer: 16 * 1024,
               env: minimalSafeSubprocessEnv(),
@@ -509,10 +796,16 @@ export function createDockerRestoreExecutor(): RestoreDrillExecutor {
           return { ok: false, tableCount: null, durationMs: Date.now() - start, errorCode: 'RESTORE_TIMEOUT' };
         }
 
+        // Pre-create expected roles for non-cluster dumps so ALTER ... OWNER TO succeeds cleanly.
+        if (!params.isClusterDump) {
+          await ensureRolesExist(containerName, params.extraRoles ?? [], remainingMs());
+        }
+
+        // Connect as drill_admin on drill db so pg_dumpall DROP/CREATE ROLE postgres does not collide.
         const streamResult = await streamDumpIntoPsql({
           dumpPath: params.dumpPath,
           containerName,
-          targetDb: params.isClusterDump ? 'postgres' : 'drill',
+          targetDb: 'drill',
           timeoutMs: remainingMs(),
         });
         if (!streamResult.ok) {
@@ -647,21 +940,44 @@ async function peekGzipHeader(filePath: string): Promise<{
   });
 }
 
-async function resolveDataDir(options: RestoreDrillOptions, resolvedTemplateDir: string): Promise<string> {
-  if (options.dataDir && options.dataDir.trim().length > 0) {
-    return path.resolve(options.dataDir);
-  }
+interface EnvMetadata {
+  effectiveDataDir: string;
+  immichDbUser: string | null;
+  paperlessDbUser: string | null;
+}
+
+async function resolveEnvMetadata(
+  options: RestoreDrillOptions,
+  resolvedTemplateDir: string,
+): Promise<EnvMetadata> {
+  const explicitDataDir =
+    options.dataDir && options.dataDir.trim().length > 0 ? path.resolve(options.dataDir) : null;
+  let effectiveDataDir = explicitDataDir ?? DEFAULT_HUB_DATA_DIR;
+  let immichDbUser: string | null = null;
+  let paperlessDbUser: string | null = null;
+
   const envPath = options.envFile ? path.resolve(options.envFile) : path.join(resolvedTemplateDir, '.env');
   try {
     const parsed = await parseEnvFile(envPath);
-    const fromEnv = parsed.values.get('HUB_DATA_DIR')?.value.trim();
-    if (fromEnv && fromEnv.length > 0) {
-      return path.resolve(fromEnv);
+    if (!explicitDataDir) {
+      const fromEnv = parsed.values.get('HUB_DATA_DIR')?.value.trim();
+      if (fromEnv && fromEnv.length > 0) {
+        effectiveDataDir = path.resolve(fromEnv);
+      }
+    }
+    const rawImmichUser = parsed.values.get('IMMICH_DB_USERNAME')?.value.trim();
+    if (rawImmichUser && SAFE_ROLE_NAME_PATTERN.test(rawImmichUser)) {
+      immichDbUser = rawImmichUser;
+    }
+    const rawPaperlessUser = parsed.values.get('PAPERLESS_DB_USER')?.value.trim();
+    if (rawPaperlessUser && SAFE_ROLE_NAME_PATTERN.test(rawPaperlessUser)) {
+      paperlessDbUser = rawPaperlessUser;
     }
   } catch {
-    // Fall back to default data dir if .env is absent/unreadable
+    // Fall back to defaults if .env is absent/unreadable
   }
-  return DEFAULT_HUB_DATA_DIR;
+
+  return { effectiveDataDir, immichDbUser, paperlessDbUser };
 }
 
 async function findLatestDumpForTarget(
@@ -710,16 +1026,42 @@ export async function runRestoreDrill(options: RestoreDrillOptions): Promise<Res
   try {
     const resolvedTemplateDir = path.resolve(options.templateDir);
     const gitInfo = await readTemplateGitInfo(resolvedTemplateDir);
-    const effectiveDataDir = await resolveDataDir(options, resolvedTemplateDir);
-    const dbDumpsDir = path.join(effectiveDataDir, 'db-dumps');
+    const envMeta = await resolveEnvMetadata(options, resolvedTemplateDir);
+    const dbDumpsDir = path.join(envMeta.effectiveDataDir, 'db-dumps');
 
-    let composeImages = { immich: DEFAULT_POSTGRES_IMAGE, paperless: DEFAULT_POSTGRES_IMAGE };
-    try {
-      const composeText = await readFile(path.join(resolvedTemplateDir, 'compose.yaml'), 'utf8');
-      composeImages = extractPostgresImagesFromCompose(composeText);
-    } catch {
-      // Fallback to default Postgres image if compose.yaml is absent
-    }
+    const composeMatches = await detectComposePostgresImages(resolvedTemplateDir);
+    let cachedDetectedImages: DetectedPostgresImages | null = null;
+    const getDetectedImages = async (): Promise<DetectedPostgresImages> => {
+      if (cachedDetectedImages !== null) {
+        return cachedDetectedImages;
+      }
+      if (!executor.detectLocalPostgresImages) {
+        cachedDetectedImages = { immich: null, paperless: null };
+        return cachedDetectedImages;
+      }
+      cachedDetectedImages = await executor.detectLocalPostgresImages(timeoutMs);
+      return cachedDetectedImages;
+    };
+
+    const resolveTargetImage = async (targetId: 'immich' | 'paperless', dockerOk: boolean): Promise<string> => {
+      const composeCandidate = composeMatches[targetId];
+      if (!dockerOk) {
+        return composeCandidate ?? DEFAULT_POSTGRES_IMAGE;
+      }
+      if (composeCandidate) {
+        if (!executor.hasLocalImage) {
+          return composeCandidate;
+        }
+        const existsLocally = await executor.hasLocalImage(composeCandidate, timeoutMs);
+        if (existsLocally) {
+          return composeCandidate;
+        }
+        const detected = await getDetectedImages();
+        return detected[targetId] ?? composeCandidate;
+      }
+      const detected = await getDetectedImages();
+      return detected[targetId] ?? DEFAULT_POSTGRES_IMAGE;
+    };
 
     const checks: NormalizedCheck[] = [];
     const targets: RestoreDrillTargetReport[] = [];
@@ -745,7 +1087,7 @@ export async function runRestoreDrill(options: RestoreDrillOptions): Promise<Res
     }
 
     for (const spec of BACKUP_TARGETS) {
-      const image = composeImages[spec.id];
+      const initialImage = composeMatches[spec.id] ?? DEFAULT_POSTGRES_IMAGE;
 
       if (!dirEntries) {
         checks.push(
@@ -768,7 +1110,7 @@ export async function runRestoreDrill(options: RestoreDrillOptions): Promise<Res
           target: spec.id,
           pattern: spec.globLabel,
           latestFile: null,
-          image,
+          image: initialImage,
           isClusterDump: false,
           archiveStatus: 'fail',
           sqlRestoreStatus: 'skip',
@@ -802,7 +1144,7 @@ export async function runRestoreDrill(options: RestoreDrillOptions): Promise<Res
           target: spec.id,
           pattern: spec.globLabel,
           latestFile: null,
-          image,
+          image: initialImage,
           isClusterDump: false,
           archiveStatus: 'fail',
           sqlRestoreStatus: 'skip',
@@ -835,7 +1177,7 @@ export async function runRestoreDrill(options: RestoreDrillOptions): Promise<Res
           target: spec.id,
           pattern: spec.globLabel,
           latestFile: latest.name,
-          image,
+          image: initialImage,
           isClusterDump: false,
           archiveStatus: 'fail',
           sqlRestoreStatus: 'skip',
@@ -871,7 +1213,7 @@ export async function runRestoreDrill(options: RestoreDrillOptions): Promise<Res
           target: spec.id,
           pattern: spec.globLabel,
           latestFile: latest.name,
-          image,
+          image: initialImage,
           isClusterDump: false,
           archiveStatus: 'fail',
           sqlRestoreStatus: 'skip',
@@ -905,7 +1247,7 @@ export async function runRestoreDrill(options: RestoreDrillOptions): Promise<Res
           target: spec.id,
           pattern: spec.globLabel,
           latestFile: latest.name,
-          image,
+          image: initialImage,
           isClusterDump: peek.isClusterDump,
           archiveStatus: 'pass',
           sqlRestoreStatus: 'skip',
@@ -917,11 +1259,22 @@ export async function runRestoreDrill(options: RestoreDrillOptions): Promise<Res
         continue;
       }
 
+      const image = await resolveTargetImage(spec.id, dockerRes.ok);
+      const extraRoles =
+        spec.id === 'immich'
+          ? envMeta.immichDbUser
+            ? [envMeta.immichDbUser]
+            : []
+          : envMeta.paperlessDbUser
+            ? [envMeta.paperlessDbUser]
+            : [];
+
       const sqlRes = await executor.restoreTargetDump({
         target: spec.id,
         dumpPath: latest.fullPath,
         image,
         isClusterDump: peek.isClusterDump,
+        extraRoles,
         timeoutMs,
       });
 

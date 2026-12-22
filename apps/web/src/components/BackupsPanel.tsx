@@ -6,7 +6,7 @@ import type {
   RestoreDrillResponse,
   RunDetail,
 } from '../api/types';
-import { formatCompactLocalTime } from '../utils/format';
+import { formatBytes, formatCompactLocalTime } from '../utils/format';
 import { ChecksTable } from './ChecksTable';
 import { StatusPill } from './StatusPill';
 
@@ -168,6 +168,49 @@ export function BackupsPanel({
         </div>
       ) : null}
 
+      {/* Level 3 Ephemeral SQL Restore Drill */}
+      <form className="card" onSubmit={handleRunDrill}>
+        <div className="card-header">
+          <div className="card-title-row">
+            <h2 className="card-title">Recovery test — Level 3 ephemeral SQL restore drill</h2>
+            <StatusPill status="scope" label="L3_EPHEMERAL_SQL_RESTORE" />
+          </div>
+          <div className="card-subtitle">
+            Streams the latest <code>immich-postgres</code> and <code>paperless-db</code> archives into disposable, network-free tmpfs PostgreSQL containers and counts restored tables. Never touches live containers, volumes, or credentials.
+          </div>
+        </div>
+
+        <div className="form-actions">
+          <span className="subtle" style={{ fontSize: '12.5px' }}>
+            Requires Docker access and locally pulled PostgreSQL image (no automatic pulls). Runs behind an overlap lock.
+          </span>
+          <button className="btn" type="submit" disabled={!canRunDrill}>
+            {drillLoading
+              ? 'Running Recovery Drill...'
+              : serverRestoreDrillRunning
+                ? 'Lock Active...'
+                : 'Run Recovery Drill'}
+          </button>
+        </div>
+      </form>
+
+      {drillErrorInfo ? (
+        <div
+          className={`banner ${drillErrorInfo.errorCode === 'RESTORE_DRILL_ALREADY_RUNNING' ? 'banner-warn' : 'banner-fail'}`}
+          role="alert"
+        >
+          <div className="banner-header">
+            <span className="banner-title">{drillErrorInfo.title}</span>
+            <StatusPill
+              status={drillErrorInfo.errorCode === 'RESTORE_DRILL_ALREADY_RUNNING' ? 'warn' : 'fail'}
+              label={drillErrorInfo.errorCode}
+              icon="none"
+            />
+          </div>
+          <div className="banner-body">{drillErrorInfo.detail}</div>
+        </div>
+      ) : null}
+
       {!result && !loading ? (
         <>
           <div className="banner banner-warn">
@@ -176,7 +219,7 @@ export function BackupsPanel({
               <StatusPill status="scope" label="L1_L2_ARCHIVE_ONLY" />
             </div>
             <div className="banner-body">
-              This inspector checks file existence, size, freshness, gzip integrity, and read-only backup configuration metadata only. Run the Level 3 recovery drill below to test restoring SQL dumps into isolated PostgreSQL containers.
+              This inspector checks file existence, size, freshness, gzip integrity, and read-only backup configuration metadata only. Run the Level 3 recovery drill above to test restoring SQL dumps into isolated PostgreSQL containers.
             </div>
           </div>
           <div className="empty-state">
@@ -229,7 +272,6 @@ export function BackupsPanel({
               <thead>
                 <tr>
                   <th>Target</th>
-                  <th>Pattern</th>
                   <th>Latest file</th>
                   <th>Size</th>
                   <th>Age</th>
@@ -242,15 +284,21 @@ export function BackupsPanel({
               <tbody>
                 {result.targets.map((t) => (
                   <tr key={t.target}>
-                    <td className="mono" style={{ fontWeight: 600 }}>
-                      {t.target}
+                    <td className="mono">
+                      <div style={{ fontWeight: 600 }}>{t.target}</div>
+                      <div className="subtle" style={{ fontSize: '11px', marginTop: '2px' }}>
+                        {t.pattern}
+                      </div>
                     </td>
-                    <td className="mono muted">{t.pattern}</td>
                     <td className="mono">{t.latestFile ?? <span className="subtle">none</span>}</td>
-                    <td className="mono muted tabular-nums">
-                      {t.sizeBytes !== null ? `${t.sizeBytes} B` : '—'}
+                    <td
+                      className="mono muted tabular-nums"
+                      style={{ whiteSpace: 'nowrap' }}
+                      title={t.sizeBytes !== null ? `${t.sizeBytes} B` : undefined}
+                    >
+                      {t.sizeBytes !== null ? formatBytes(t.sizeBytes) : '—'}
                     </td>
-                    <td className="mono muted tabular-nums">
+                    <td className="mono muted tabular-nums" style={{ whiteSpace: 'nowrap' }}>
                       {t.ageHours !== null ? `${t.ageHours} h` : '—'}
                     </td>
                     <td>
@@ -359,49 +407,6 @@ export function BackupsPanel({
           <h3 className="section-heading">Normalized archive checks</h3>
           <ChecksTable checks={result.checks} />
         </section>
-      ) : null}
-
-      {/* Level 3 Ephemeral SQL Restore Drill */}
-      <form className="card" onSubmit={handleRunDrill}>
-        <div className="card-header">
-          <div className="card-title-row">
-            <h2 className="card-title">Recovery test — Level 3 ephemeral SQL restore drill</h2>
-            <StatusPill status="scope" label="L3_EPHEMERAL_SQL_RESTORE" />
-          </div>
-          <div className="card-subtitle">
-            Streams the latest <code>immich-postgres</code> and <code>paperless-db</code> archives into disposable, network-free tmpfs PostgreSQL containers and counts restored tables. Never touches live containers, volumes, or credentials.
-          </div>
-        </div>
-
-        <div className="form-actions">
-          <span className="subtle" style={{ fontSize: '12.5px' }}>
-            Requires Docker access and locally pulled PostgreSQL image (no automatic pulls). Runs behind an overlap lock.
-          </span>
-          <button className="btn" type="submit" disabled={!canRunDrill}>
-            {drillLoading
-              ? 'Running Recovery Drill...'
-              : serverRestoreDrillRunning
-                ? 'Lock Active...'
-                : 'Run Recovery Drill'}
-          </button>
-        </div>
-      </form>
-
-      {drillErrorInfo ? (
-        <div
-          className={`banner ${drillErrorInfo.errorCode === 'RESTORE_DRILL_ALREADY_RUNNING' ? 'banner-warn' : 'banner-fail'}`}
-          role="alert"
-        >
-          <div className="banner-header">
-            <span className="banner-title">{drillErrorInfo.title}</span>
-            <StatusPill
-              status={drillErrorInfo.errorCode === 'RESTORE_DRILL_ALREADY_RUNNING' ? 'warn' : 'fail'}
-              label={drillErrorInfo.errorCode}
-              icon="none"
-            />
-          </div>
-          <div className="banner-body">{drillErrorInfo.detail}</div>
-        </div>
       ) : null}
 
       {restoreDrillResult ? (

@@ -7,7 +7,10 @@ import {
   RESTORE_DRILL_VALIDATION_LEVEL,
   RestoreDrillLock,
   RestoreDrillOverlapError,
+  extractComposePostgresMatches,
   extractPostgresImagesFromCompose,
+  parseDockerContainerImages,
+  parseDockerImageList,
   runRestoreDrill,
   type RestoreDrillExecutor,
 } from '../src/restore-drill.js';
@@ -206,6 +209,146 @@ describe('restore-drill.ts (Level 3 ephemeral SQL restore drill)', () => {
       );
       await p1;
       assert.equal(lock.isLocked(), false);
+    } finally {
+      fixture.cleanup();
+    }
+  });
+
+  it('matches broadened Compose service names and @sha256 digests', () => {
+    const compose = [
+      'services:',
+      '  immich-database:',
+      '    image: ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:abcdef0123456789',
+      '  paperless-postgres:',
+      '    image: postgres:16@sha256:1234567890abcdef',
+    ].join('\n');
+
+    const matches = extractComposePostgresMatches(compose);
+    assert.equal(
+      matches.immich,
+      'ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:abcdef0123456789',
+    );
+    assert.equal(matches.paperless, 'postgres:16@sha256:1234567890abcdef');
+
+    const noMatches = extractComposePostgresMatches('services:\n  web:\n    image: nginx:alpine\n');
+    assert.deepEqual(noMatches, { immich: null, paperless: null });
+  });
+
+  it('parses docker ps and docker images output while filtering <none> and unsafe refs', () => {
+    const psOutput = [
+      'immich_server\tghcr.io/immich-app/immich-server:release',
+      'immich_postgres\tghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0',
+      'paperless_db\tpostgres:16',
+      'bad_immich_db\tpostgres:16; rm -rf /',
+      'dangling_paperless_db\t<none>:<none>',
+      'paperless-webserver\tghcr.io/paperless-ngx/paperless-ngx:latest',
+    ].join('\n');
+
+    assert.deepEqual(parseDockerContainerImages(psOutput), {
+      immich: 'ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0',
+      paperless: 'postgres:16',
+    });
+
+    const imagesOutput = [
+      '<none>:<none>',
+      'alpine:latest',
+      'postgres:16',
+      'ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0',
+      'postgres:15; echo pwned',
+    ].join('\n');
+
+    assert.deepEqual(parseDockerImageList(imagesOutput), {
+      immich: 'ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0',
+      paperless: 'postgres:16',
+    });
+  });
+
+  it('falls back lazily to detectLocalPostgresImages when compose has no match or image is missing locally, and passes safe extraRoles from .env', async () => {
+    const fixture = createSyntheticFixture({ tag: 'v1.1.1' });
+    const dbSecret = 'SUPER_SECRET_DB_PASSWORD_998877';
+    try {
+      writeGzipDump(fixture.dbDumpsDir, 'immich-postgres-2026-12-21.sql.gz', { ageHours: 1 });
+      writeGzipDump(fixture.dbDumpsDir, 'paperless-db-2026-12-21.sql.gz', { ageHours: 1 });
+
+      // Include file inside templateDir provides immich image; paperless intentionally omitted.
+      // Traversal include outside templateDir must be ignored.
+      writeFileSync(
+        path.join(fixture.templateDir, 'compose.yaml'),
+        [
+          'include:',
+          '  - ../outside-evil.yaml',
+          '  - db-compose.yaml',
+          'services:',
+          '  web:',
+          '    image: nginx:alpine',
+        ].join('\n'),
+      );
+      writeFileSync(
+        path.join(fixture.templateDir, 'db-compose.yaml'),
+        [
+          'services:',
+          '  database:',
+          '    image: ghcr.io/immich-app/postgres:missing-tag',
+        ].join('\n'),
+      );
+      writeFileSync(
+        path.join(fixture.templateDir, '.env'),
+        [
+          `IMMICH_DB_USERNAME=custom_immich_user`,
+          `PAPERLESS_DB_USER=custom_paperless_user`,
+          `IMMICH_DB_PASSWORD=${dbSecret}`,
+        ].join('\n'),
+      );
+
+      let detectCalls = 0;
+      const seenCalls: Array<{ target: string; image: string; extraRoles: readonly string[] }> = [];
+
+      const res = await runRestoreDrill({
+        templateDir: fixture.templateDir,
+        dataDir: fixture.dataDir,
+        lock: new RestoreDrillLock(),
+        executor: {
+          async checkDockerAvailable() {
+            return { ok: true, durationMs: 1, errorCode: null };
+          },
+          async hasLocalImage(image) {
+            return image !== 'ghcr.io/immich-app/postgres:missing-tag';
+          },
+          async detectLocalPostgresImages() {
+            detectCalls += 1;
+            return {
+              immich: 'ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0',
+              paperless: 'postgres:16',
+            };
+          },
+          async restoreTargetDump(params) {
+            seenCalls.push({
+              target: params.target,
+              image: params.image,
+              extraRoles: params.extraRoles ?? [],
+            });
+            return { ok: true, tableCount: 10, durationMs: 5, errorCode: null };
+          },
+        },
+      });
+
+      assert.equal(res.status, 'pass');
+      assert.equal(detectCalls, 1);
+      assert.deepEqual(seenCalls, [
+        {
+          target: 'immich',
+          image: 'ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0',
+          extraRoles: ['custom_immich_user'],
+        },
+        {
+          target: 'paperless',
+          image: 'postgres:16',
+          extraRoles: ['custom_paperless_user'],
+        },
+      ]);
+      assert.equal(JSON.stringify(res).includes(dbSecret), false);
+      assert.equal(JSON.stringify(res).includes('custom_immich_user'), false);
+      assert.equal(JSON.stringify(res).includes('custom_paperless_user'), false);
     } finally {
       fixture.cleanup();
     }
