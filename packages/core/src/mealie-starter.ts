@@ -243,6 +243,10 @@ export async function preloadRecipesToMealie(options: {
     if (u.protocol !== 'http:' && u.protocol !== 'https:') {
       return { createdCount: 0, skippedExistingCount: 0, failedCount: 0, errorCode: 'INVALID_URL' };
     }
+    u.username = '';
+    u.password = '';
+    u.search = '';
+    u.hash = '';
     cleanUrl = u.toString().replace(/\/+$/, '');
   } catch {
     return { createdCount: 0, skippedExistingCount: 0, failedCount: 0, errorCode: 'INVALID_URL' };

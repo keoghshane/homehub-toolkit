@@ -367,24 +367,59 @@ describe('Fastify server API and loopback binding', () => {
       assert.equal(scanRes.json().mediaFiles, 1);
       assert.equal(scanRes.body.includes('family_private_shot'), false);
 
-      photoLock.tryAcquire();
-      const lockedRes = await app.inject({
+      // Disabled-by-default 403 gating for mutating & token-bearing endpoints
+      const disabledMigrateRes = await app.inject({
         method: 'POST',
         url: '/api/tools/photos/migrate',
         payload: { sourceDir: photoSrc, destDir: photoDst, layout: 'preserve' },
       });
-      assert.equal(lockedRes.statusCode, 409);
-      assert.equal(lockedRes.json().errorCode, 'PHOTO_MIGRATION_ALREADY_RUNNING');
-      photoLock.release();
+      assert.equal(disabledMigrateRes.statusCode, 403);
+      assert.equal(disabledMigrateRes.json().errorCode, 'OPERATOR_MUTATIONS_DISABLED');
 
-      const migrateRes = await app.inject({
+      const disabledImmichRes = await app.inject({
         method: 'POST',
-        url: '/api/tools/photos/migrate',
-        payload: { sourceDir: photoSrc, destDir: photoDst, layout: 'preserve' },
+        url: '/api/tools/immich/status',
+        payload: { baseUrl: 'http://127.0.0.1:2283' },
       });
-      assert.equal(migrateRes.statusCode, 200);
-      assert.equal(migrateRes.json().copiedFiles, 1);
-      assert.equal(migrateRes.json().originalsPreserved, true);
+      assert.equal(disabledImmichRes.statusCode, 403);
+      assert.equal(disabledImmichRes.json().errorCode, 'OPERATOR_API_CALLS_DISABLED');
+
+      const disabledMealieRes = await app.inject({
+        method: 'POST',
+        url: '/api/tools/mealie/preload',
+        payload: { baseUrl: 'http://127.0.0.1:9925', apiKey: 'test-token' },
+      });
+      assert.equal(disabledMealieRes.statusCode, 403);
+      assert.equal(disabledMealieRes.json().errorCode, 'OPERATOR_API_CALLS_DISABLED');
+
+      const prevMutate = process.env.TOOLKIT_ALLOW_OPERATOR_MUTATIONS;
+      process.env.TOOLKIT_ALLOW_OPERATOR_MUTATIONS = '1';
+      try {
+        photoLock.tryAcquire();
+        const lockedRes = await app.inject({
+          method: 'POST',
+          url: '/api/tools/photos/migrate',
+          payload: { sourceDir: photoSrc, destDir: photoDst, layout: 'preserve' },
+        });
+        assert.equal(lockedRes.statusCode, 409);
+        assert.equal(lockedRes.json().errorCode, 'PHOTO_MIGRATION_ALREADY_RUNNING');
+        photoLock.release();
+
+        const migrateRes = await app.inject({
+          method: 'POST',
+          url: '/api/tools/photos/migrate',
+          payload: { sourceDir: photoSrc, destDir: photoDst, layout: 'preserve' },
+        });
+        assert.equal(migrateRes.statusCode, 200);
+        assert.equal(migrateRes.json().copiedFiles, 1);
+        assert.equal(migrateRes.json().originalsPreserved, true);
+      } finally {
+        if (prevMutate === undefined) {
+          delete process.env.TOOLKIT_ALLOW_OPERATOR_MUTATIONS;
+        } else {
+          process.env.TOOLKIT_ALLOW_OPERATOR_MUTATIONS = prevMutate;
+        }
+      }
 
       const modelRes = await app.inject({ method: 'GET', url: '/api/tools/budget/model' });
       assert.equal(modelRes.statusCode, 200);

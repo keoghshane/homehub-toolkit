@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
-import { copyFile, mkdir, readdir, stat } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
   aggregateRunStatus,
@@ -141,6 +141,30 @@ function isInsideOrEqual(parentDir: string, candidatePath: string): boolean {
   return resolvedCandidate === resolvedParent || resolvedCandidate.startsWith(resolvedParent + path.sep);
 }
 
+/**
+ * Resolves symlinks for an existing path, or for a not-yet-created path by
+ * canonicalizing its closest existing ancestor and re-appending remaining segments.
+ */
+async function canonicalizePath(targetPath: string): Promise<string> {
+  const resolved = path.resolve(targetPath);
+  const missingSegments: string[] = [];
+  let cursor = resolved;
+
+  while (true) {
+    try {
+      const real = await realpath(cursor);
+      return missingSegments.length > 0 ? path.join(real, ...missingSegments.reverse()) : real;
+    } catch {
+      const parent = path.dirname(cursor);
+      if (parent === cursor) {
+        return resolved;
+      }
+      missingSegments.push(path.basename(cursor));
+      cursor = parent;
+    }
+  }
+}
+
 function sha256File(filePath: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const hash = createHash('sha256');
@@ -217,9 +241,14 @@ async function collectMediaFiles(
       }
 
       try {
-        const st = await stat(fullPath);
+        const realFile = await realpath(fullPath);
+        if (!isInsideOrEqual(rootDir, realFile)) {
+          ignoredFiles += 1;
+          continue;
+        }
+        const st = await stat(realFile);
         files.push({
-          fullPath,
+          fullPath: realFile,
           relativePath: path.relative(rootDir, fullPath),
           ext,
           sizeBytes: st.size,
@@ -265,7 +294,7 @@ export async function scanPhotoLibrary(options: PhotoScanOptions): Promise<Photo
   const computeHashes = options.computeHashes !== false;
 
   const checks: NormalizedCheck[] = [];
-  const sourceDir = path.resolve(options.sourceDir);
+  const sourceDir = await canonicalizePath(options.sourceDir);
 
   let sourceOk = false;
   try {
@@ -439,8 +468,8 @@ export async function migratePhotoLibrary(options: PhotoMigrateOptions): Promise
 
   try {
     const checks: NormalizedCheck[] = [];
-    const sourceDir = path.resolve(options.sourceDir);
-    const destDir = path.resolve(options.destDir);
+    const sourceDir = await canonicalizePath(options.sourceDir);
+    const destDir = await canonicalizePath(options.destDir);
 
     let sourceOk = false;
     try {

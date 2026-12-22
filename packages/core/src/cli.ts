@@ -27,7 +27,7 @@ function printUsage(): void {
     '  backup-inspect  --template <path> [--data-dir <path>] [--local-repos-dir <path>] [--backrest-config <path>] [--max-age-hours <h>] [--db <path>]',
     '  restore-drill   --template <path> [--data-dir <path>] [--timeout-ms <ms>] [--db <path>]',
     '  photo-scan      --source <path> [--no-hash] [--db <path>]',
-    '  photo-migrate   --source <path> --dest <path> [--layout preserve|by-year-month] [--db <path>]',
+    '  photo-migrate   --source <path> --dest <path> --operator-assisted [--layout preserve|by-year-month] [--db <path>]',
     '  immich-go-check',
     '  budget-model',
     '  budget-analyze  --csv <path> [--starting-balance <amount>] [--expected-ending <amount>] [--db <path>]',
@@ -72,6 +72,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
         dest: { type: 'string' },
         layout: { type: 'string' },
         'no-hash': { type: 'boolean', default: false },
+        'operator-assisted': { type: 'boolean', default: false },
         csv: { type: 'string' },
         'starting-balance': { type: 'string' },
         'expected-ending': { type: 'string' },
@@ -165,6 +166,12 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     }
 
     if (command === 'photo-migrate') {
+      if (!parsed.values['operator-assisted']) {
+        process.stderr.write(
+          'Error: photo-migrate is a mutating operator workflow and requires explicit --operator-assisted flag\n',
+        );
+        return 2;
+      }
       const sourceDir = parsed.values.source?.trim();
       const destDir = parsed.values.dest?.trim();
       if (!sourceDir || !destDir) {

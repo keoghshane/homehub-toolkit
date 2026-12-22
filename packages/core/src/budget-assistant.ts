@@ -221,6 +221,30 @@ export interface BudgetAnalyzeResult {
   checks: NormalizedCheck[];
 }
 
+/**
+ * Neutralizes CSV formula injection for exported or displayed cell values
+ * by prefixing leading `=`, `+`, `-`, `@`, `\t`, or `\r` with a single quote.
+ */
+export function sanitizeCsvCell(value: string): string {
+  if (value.length > 0 && /^[=+\-@\t\r]/.test(value)) {
+    return `'${value}`;
+  }
+  return value;
+}
+
+function countApproxRows(text: string): number {
+  let count = 1;
+  for (let i = 0; i < text.length; i += 1) {
+    if (text[i] === '\n') {
+      count += 1;
+      if (count > MAX_CSV_ROWS + 1) {
+        return count;
+      }
+    }
+  }
+  return count;
+}
+
 function parseCsvLines(text: string): string[][] {
   const rows: string[][] = [];
   let row: string[] = [];
@@ -375,6 +399,18 @@ export async function analyzeBudgetCsv(options: BudgetAnalyzeOptions): Promise<B
         status: 'fail',
         durationMs: 0,
         errorCode: 'CSV_MISSING',
+      }),
+    );
+    return buildEmptyBudgetResult(checks, startedAtDate, startMs);
+  }
+
+  if (countApproxRows(rawCsv) > MAX_CSV_ROWS + 1) {
+    checks.push(
+      normalizeCheck({
+        check: 'budget.csv_input',
+        status: 'fail',
+        durationMs: 0,
+        errorCode: 'CSV_TOO_MANY_ROWS',
       }),
     );
     return buildEmptyBudgetResult(checks, startedAtDate, startMs);

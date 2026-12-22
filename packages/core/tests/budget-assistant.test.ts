@@ -4,6 +4,7 @@ import {
   STANDARD_BUDGET_MODEL,
   analyzeBudgetCsv,
   parseMoneyToCents,
+  sanitizeCsvCell,
 } from '../src/budget-assistant.js';
 
 describe('budget-assistant.ts', () => {
@@ -75,5 +76,16 @@ describe('budget-assistant.ts', () => {
     assert.equal(res.reconciliation.status, 'mismatch');
     assert.equal(res.reconciliation.differenceCents, 1000);
     assert.equal(res.checks.find((c) => c.check === 'budget.reconciliation')?.errorCode, 'BALANCE_MISMATCH');
+  });
+
+  it('neutralizes CSV formula injection prefixes in sanitizeCsvCell', () => {
+    assert.equal(sanitizeCsvCell('=CMD|calc'), "'=CMD|calc");
+    assert.equal(sanitizeCsvCell('+1+1'), "'+1+1");
+    assert.equal(sanitizeCsvCell('-50'), "'-50");
+    assert.equal(sanitizeCsvCell('@SUM(A1)'), "'@SUM(A1)");
+    assert.equal(sanitizeCsvCell('\tfoo'), "'\tfoo");
+    assert.equal(sanitizeCsvCell('\rbar'), "'\rbar");
+    assert.equal(sanitizeCsvCell('Groceries'), 'Groceries');
+    assert.equal(sanitizeCsvCell(''), '');
   });
 });

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -113,5 +113,24 @@ describe('budget-intelligence.ts', () => {
     const res = analyzeActualBudgetDb({ actualDbPath: '/tmp/nonexistent-actual-db-12345.sqlite' });
     assert.equal(res.status, 'fail');
     assert.equal(res.checks[0]?.errorCode, 'ACTUAL_DB_MISSING');
+  });
+
+  it('warns when a companion -wal file exists next to db.sqlite', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'hht-intel-wal-'));
+    const dbPath = path.join(dir, 'db.sqlite');
+    try {
+      createSyntheticActualDb(dbPath);
+      writeFileSync(`${dbPath}-wal`, Buffer.from('WAL_PLACEHOLDER'));
+      const res = analyzeActualBudgetDb({
+        actualDbPath: dbPath,
+        referenceDate: '2026-12-21',
+      });
+      assert.equal(res.walFileDetected, true);
+      const walCheck = res.checks.find((c) => c.check === 'budget_intel.wal_snapshot');
+      assert.equal(walCheck?.status, 'warn');
+      assert.equal(walCheck?.errorCode, 'LIVE_WAL_FILE_DETECTED');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

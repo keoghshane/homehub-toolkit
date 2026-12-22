@@ -1,15 +1,10 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { describeApiError, fetchMealieStarterPack, preloadMealieRecipes } from '../api/client';
-import type { MealiePreloadResult, MealieStarterPack } from '../api/types';
+import { useEffect, useState } from 'react';
+import { fetchMealieStarterPack } from '../api/client';
+import type { MealieStarterPack } from '../api/types';
 import { StatusPill } from './StatusPill';
 
 export function MealieStarterPanel() {
   const [pack, setPack] = useState<MealieStarterPack | null>(null);
-  const [mealieUrl, setMealieUrl] = useState('');
-  const [mealieToken, setMealieToken] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [preloadResult, setPreloadResult] = useState<MealiePreloadResult | null>(null);
-  const [errorInfo, setErrorInfo] = useState<ReturnType<typeof describeApiError> | null>(null);
 
   useEffect(() => {
     void fetchMealieStarterPack()
@@ -32,115 +27,45 @@ export function MealieStarterPanel() {
     URL.revokeObjectURL(url);
   }
 
-  async function handlePreload(e: FormEvent) {
-    e.preventDefault();
-    if (!mealieUrl.trim() || !mealieToken.trim() || loading) {
-      return;
-    }
-    setLoading(true);
-    setErrorInfo(null);
-    setPreloadResult(null);
-    try {
-      const res = await preloadMealieRecipes({ baseUrl: mealieUrl, apiKey: mealieToken });
-      setPreloadResult(res);
-      setMealieToken('');
-    } catch (err) {
-      setErrorInfo(describeApiError(err));
-    } finally {
-      setLoading(false);
-    }
-  }
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-      <form className="card" onSubmit={handlePreload}>
+      <section className="card" aria-label="Mealie Starter Pack Export">
         <div className="card-header">
           <div className="card-title-row">
             <h2 className="card-title">Mealie 7-day starter pack</h2>
-            {pack ? (
-              <button type="button" className="btn btn-secondary btn-sm" onClick={handleDownloadPack}>
-                Download Pack JSON
-              </button>
-            ) : null}
+            <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+              <StatusPill status="pass" label="Read-only preview" icon="none" />
+              {pack ? (
+                <button type="button" className="btn btn-secondary btn-sm" onClick={handleDownloadPack}>
+                  Download Pack JSON
+                </button>
+              ) : null}
+            </div>
           </div>
           <div className="card-subtitle">
-            Preload a balanced week of 7 practical household dinners into a fresh Mealie instance. Duplicate slugs are skipped automatically; API tokens are used strictly in memory and cleared after submit.
+            Sample 7-day household dinner pack with an aisle-grouped shopping list. Token-bearing API preloads are disabled in the web console so client credentials never enter the browser.
           </div>
         </div>
 
-        <div className="form-grid">
-          <label className="field">
-            <span className="field-label">Mealie base URL</span>
-            <input
-              type="text"
-              className="input mono"
-              placeholder="http://127.0.0.1:9925"
-              value={mealieUrl}
-              onChange={(e) => setMealieUrl(e.target.value)}
-            />
-          </label>
-
-          <label className="field">
-            <span className="field-label">Mealie API token (in-memory only, cleared on submit)</span>
-            <input
-              type="text"
-              autoComplete="off"
-              className="input mono"
-              placeholder="Paste token when ready to preload"
-              value={mealieToken}
-              onChange={(e) => setMealieToken(e.target.value)}
-            />
-          </label>
-        </div>
-
-        <div className="form-actions">
-          <span className="subtle" style={{ fontSize: '12.5px' }}>
-            Tokens are never written to localStorage, SQLite, or logs.
-          </span>
-          <button
-            className="btn"
-            type="submit"
-            disabled={!mealieUrl.trim() || !mealieToken.trim() || loading}
-          >
-            {loading ? 'Preloading Recipes...' : 'Preload 7 Recipes to Mealie'}
-          </button>
-        </div>
-      </form>
-
-      {errorInfo ? (
-        <div className="banner banner-fail" role="alert">
-          <div className="banner-header">
-            <span className="banner-title">{errorInfo.title}</span>
-            <StatusPill status="fail" label={errorInfo.errorCode} icon="none" />
-          </div>
-          <div className="banner-body">{errorInfo.detail}</div>
-        </div>
-      ) : null}
-
-      {preloadResult ? (
-        <div className={`banner ${preloadResult.failedCount > 0 ? 'banner-warn' : 'banner-pass'}`} role="status">
-          <div className="banner-header">
-            <span className="banner-title">Mealie preload finished</span>
-            {preloadResult.errorCode ? (
-              <StatusPill status="warn" label={preloadResult.errorCode} icon="none" />
-            ) : (
-              <StatusPill status="pass" label="Complete" />
-            )}
-          </div>
+        <div className="banner banner-warn">
+          <div className="banner-title">Client self-service / CLI export</div>
           <div className="banner-body">
-            Created: <strong>{preloadResult.createdCount}</strong> • Skipped existing:{' '}
-            <strong>{preloadResult.skippedExistingCount}</strong> • Failed:{' '}
-            <strong>{preloadResult.failedCount}</strong>
+            Download the pack JSON above or export it via CLI:
+            <div className="mono" style={{ marginTop: '6px', fontSize: '12px' }}>
+              node packages/core/dist/cli.js mealie-pack &gt; mealie-starter-pack.json
+            </div>
+            To preload via API, clients should import directly in their own Mealie instance (or an operator must explicitly opt in server-side with{' '}
+            <code>TOOLKIT_ENABLE_OPERATOR_API_CALLS=1</code> and <code>TOOLKIT_ALLOW_OPERATOR_MUTATIONS=1</code>).
           </div>
         </div>
-      ) : null}
+      </section>
 
       {pack ? (
         <>
           <section className="card" aria-label="Weekly Dinner Plan">
             <div className="card-header">
               <div className="card-title-row">
-                <h3 className="card-title">7-day dinner plan ({pack.recipeCount} recipes)</h3>
+                <h3 className="card-title">7-day dinner plan ({pack.recipeCount} sample recipes)</h3>
                 <StatusPill status="neutral" label={`v${pack.packVersion}`} icon="none" />
               </div>
             </div>

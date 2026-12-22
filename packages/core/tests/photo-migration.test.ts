@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, it } from 'node:test';
@@ -113,6 +113,35 @@ describe('photo-migration.ts', () => {
     } finally {
       rmSync(src, { recursive: true, force: true });
       rmSync(dst, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects symlink traversal outside sourceDir and symlinked overlapping destDir', async () => {
+    const root = makeTempDir('hht-photo-symlink-');
+    const src = path.join(root, 'source');
+    const outside = path.join(root, 'outside');
+    const symlinkToNested = path.join(root, 'link-to-nested');
+    try {
+      mkdirSync(path.join(src, 'nested'), { recursive: true });
+      mkdirSync(outside, { recursive: true });
+      writeFileSync(path.join(outside, 'secret.jpg'), Buffer.from('OUTSIDE_SECRET'));
+      writeFileSync(path.join(src, 'valid.jpg'), Buffer.from('INSIDE_VALID'));
+      symlinkSync(path.join(outside, 'secret.jpg'), path.join(src, 'escape.jpg'));
+      symlinkSync(outside, path.join(src, 'outside-dir-link'));
+      symlinkSync(path.join(src, 'nested'), symlinkToNested);
+
+      const scanRes = await scanPhotoLibrary({ sourceDir: src });
+      assert.equal(scanRes.mediaFiles, 1);
+
+      const overlapRes = await migratePhotoLibrary({
+        sourceDir: src,
+        destDir: symlinkToNested,
+        lock: new PhotoMigrationLock(),
+      });
+      assert.equal(overlapRes.status, 'fail');
+      assert.equal(overlapRes.checks[0]?.errorCode, 'DEST_OVERLAPS_SOURCE');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

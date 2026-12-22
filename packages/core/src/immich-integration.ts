@@ -41,6 +41,10 @@ function normalizeHttpBaseUrl(raw: string): string | null {
     if (u.protocol !== 'http:' && u.protocol !== 'https:') {
       return null;
     }
+    u.username = '';
+    u.password = '';
+    u.search = '';
+    u.hash = '';
     return u.toString().replace(/\/+$/, '');
   } catch {
     return null;

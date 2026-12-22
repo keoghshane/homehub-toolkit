@@ -80,6 +80,7 @@ export interface BudgetIntelResult {
   recentTransactions: number;
   uncategorizedTotal: number;
   existingRuleCount: number;
+  walFileDetected: boolean;
   accounts: AccountReconciliation[];
   duplicates: DuplicateCandidatePair[];
   suggestedRules: SuggestedBudgetRule[];
@@ -273,6 +274,7 @@ function buildEmptyIntelResult(
     recentTransactions: 0,
     uncategorizedTotal: 0,
     existingRuleCount: 0,
+    walFileDetected: false,
     accounts: [],
     duplicates: [],
     suggestedRules: [],
@@ -292,8 +294,9 @@ function buildEmptyIntelResult(
 }
 
 /**
- * Strictly read-only local analyzer for an Actual Budget `db.sqlite` export.
- * Reconciles accounts, detects SimpleFIN 90-day overlap duplicates, suggests new rules
+ * Strictly read-only local analyzer for a **static snapshot or copy** of an Actual Budget `db.sqlite` export
+ * (do not point at a live WAL-mode database mid-write; emits a `LIVE_WAL_FILE_DETECTED` warning if a companion
+ * `-wal` file is present). Reconciles accounts, detects SimpleFIN 90-day overlap duplicates, suggests new rules
  * from recurring payee history, and computes a median-based go-forward budget.
  * Never mutates `db.sqlite` and never stores private descriptions/balances in toolkit SQLite.
  */
@@ -334,6 +337,18 @@ export function analyzeActualBudgetDb(options: BudgetIntelOptions): BudgetIntelR
       }),
     );
     return buildEmptyIntelResult(checks, startedAtDate, startMs, referenceDate, overlapDays, duplicateWindowDays);
+  }
+
+  const walFileDetected = existsSync(`${dbPath}-wal`);
+  if (walFileDetected) {
+    checks.push(
+      normalizeCheck({
+        check: 'budget_intel.wal_snapshot',
+        status: 'warn',
+        durationMs: 0,
+        errorCode: 'LIVE_WAL_FILE_DETECTED',
+      }),
+    );
   }
 
   let db: DatabaseSync;
@@ -689,6 +704,7 @@ export function analyzeActualBudgetDb(options: BudgetIntelOptions): BudgetIntelR
       recentTransactions,
       uncategorizedTotal,
       existingRuleCount: rulesRaw.length,
+      walFileDetected,
       accounts: [...acctStats.values()],
       duplicates: duplicates.slice(0, 100),
       suggestedRules: suggestedRules.slice(0, 50),

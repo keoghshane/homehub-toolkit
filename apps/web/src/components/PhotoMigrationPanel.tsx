@@ -1,6 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
-  checkImmichApiStatus,
   describeApiError,
   fetchImmichGoStatus,
   runPhotoMigrate,
@@ -8,7 +7,6 @@ import {
 } from '../api/client';
 import type {
   ImmichGoStatus,
-  ImmichStatusResponse,
   PhotoLayout,
   PhotoMigrateResponse,
   PhotoScanResponse,
@@ -36,11 +34,6 @@ export function PhotoMigrationPanel({
   const [migrateResult, setMigrateResult] = useState<PhotoMigrateResponse | null>(null);
 
   const [immichGo, setImmichGo] = useState<ImmichGoStatus | null>(null);
-  const [immichUrl, setImmichUrl] = useState('');
-  const [immichApiKey, setImmichApiKey] = useState('');
-  const [immichChecking, setImmichChecking] = useState(false);
-  const [immichStatus, setImmichStatus] = useState<ImmichStatusResponse | null>(null);
-  const [immichError, setImmichError] = useState<ReturnType<typeof describeApiError> | null>(null);
 
   useEffect(() => {
     void fetchImmichGoStatus()
@@ -303,7 +296,7 @@ export function PhotoMigrationPanel({
         </section>
       ) : null}
 
-      <section className="card" aria-label="Immich API and immich-go Integration">
+      <section className="card" aria-label="Immich and immich-go Instructions">
         <div className="card-header">
           <div className="card-title-row">
             <h3 className="card-title">Immich API &amp; Google Takeout (immich-go)</h3>
@@ -315,97 +308,23 @@ export function PhotoMigrationPanel({
             ) : null}
           </div>
           <div className="card-subtitle">
-            For Google Takeout archives (preserving JSON sidecar dates, GPS, and albums), use <code>immich-go</code> against the Immich API. Check live Immich reachability and asset counts below using an in-memory API key.
+            Token-bearing Immich API checks are disabled in the web console so client credentials never enter the browser. Clients should run <code>immich-go</code> directly against their own Immich account for Google Takeout imports (preserving dates, GPS, and albums).
           </div>
         </div>
 
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
-            if (!immichUrl.trim() || immichChecking) {
-              return;
-            }
-            setImmichChecking(true);
-            setImmichError(null);
-            try {
-              const res = await checkImmichApiStatus({ baseUrl: immichUrl, apiKey: immichApiKey });
-              setImmichStatus(res);
-              setImmichApiKey('');
-            } catch (err) {
-              setImmichError(describeApiError(err));
-            } finally {
-              setImmichChecking(false);
-            }
-          }}
-          style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
-        >
-          <div className="form-grid">
-            <label className="field">
-              <span className="field-label">Immich server URL</span>
-              <input
-                type="text"
-                className="input mono"
-                placeholder="http://127.0.0.1:2283"
-                value={immichUrl}
-                onChange={(e) => setImmichUrl(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              <span className="field-label">Immich API key (optional, in-memory only)</span>
-              <input
-                type="text"
-                autoComplete="off"
-                className="input mono"
-                placeholder="Used once for /api/server/statistics"
-                value={immichApiKey}
-                onChange={(e) => setImmichApiKey(e.target.value)}
-              />
-            </label>
-          </div>
-          <div className="form-actions">
-            <span className="subtle" style={{ fontSize: '12px' }}>
-              Suggested Takeout dry-run:{' '}
-              <code className="mono">{immichGo?.suggestedCommand ?? 'immich-go upload from-google-photos --dry-run ...'}</code>
-            </span>
-            <button className="btn btn-secondary" type="submit" disabled={!immichUrl.trim() || immichChecking}>
-              {immichChecking ? 'Checking Immich...' : 'Check Immich API'}
-            </button>
-          </div>
-        </form>
-
-        {immichError ? (
-          <div className="banner banner-fail" role="alert" style={{ marginTop: '12px' }}>
-            <div className="banner-title">{immichError.title}</div>
-            <div className="banner-body">{immichError.detail}</div>
-          </div>
-        ) : null}
-
-        {immichStatus ? (
-          <div style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-            <div className="meta-strip">
-              <StatusPill status={immichStatus.status} />
-              <span className="meta-chip">
-                Reachable <strong className="mono">{String(immichStatus.reachable)}</strong>
-              </span>
-              {immichStatus.photos !== null ? (
-                <span className="meta-chip">
-                  Photos <strong className="mono tabular-nums">{immichStatus.photos}</strong>
-                </span>
-              ) : null}
-              {immichStatus.videos !== null ? (
-                <span className="meta-chip">
-                  Videos <strong className="mono tabular-nums">{immichStatus.videos}</strong>
-                </span>
-              ) : null}
-              {immichStatus.usageBytes !== null ? (
-                <span className="meta-chip">
-                  Usage <strong className="mono tabular-nums">{formatBytes(immichStatus.usageBytes)}</strong>
-                </span>
-              ) : null}
+        <div className="banner banner-warn">
+          <div className="banner-title">Client self-service / CLI dry-run</div>
+          <div className="banner-body">
+            <div>Run a dry-run first using the client&apos;s own Immich URL and API key:</div>
+            <div className="mono" style={{ marginTop: '6px', fontSize: '12px' }}>
+              {immichGo?.suggestedCommand ??
+                'immich-go upload from-google-photos --server <IMMICH_URL> --api-key <API_KEY> --dry-run /path/to/takeout-*.zip'}
             </div>
-            <ChecksTable checks={immichStatus.checks} />
+            <div style={{ marginTop: '6px' }}>
+              To check whether <code>immich-go</code> is available via CLI: <code>node packages/core/dist/cli.js immich-go-check</code>.
+            </div>
           </div>
-        ) : null}
+        </div>
       </section>
     </div>
   );

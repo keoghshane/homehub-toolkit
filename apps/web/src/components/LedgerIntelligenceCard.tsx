@@ -127,6 +127,14 @@ export function LedgerIntelligenceCard({ onRunCompleted }: { onRunCompleted: () 
 
       {result ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '16px' }}>
+          {result.walFileDetected ? (
+            <div className="banner banner-warn" role="status">
+              <div className="banner-title">Companion WAL file detected</div>
+              <div className="banner-body">
+                A <code>-wal</code> file was found next to this <code>db.sqlite</code>. Always analyze a static snapshot or export copy rather than a live database mid-write.
+              </div>
+            </div>
+          ) : null}
           <div className="meta-strip">
             <StatusPill status={result.status} />
             <span className="meta-chip">

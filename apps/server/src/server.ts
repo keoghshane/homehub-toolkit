@@ -402,6 +402,12 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
   });
 
   app.post('/api/tools/photos/migrate', async (request, reply) => {
+    if (process.env.TOOLKIT_ALLOW_OPERATOR_MUTATIONS !== '1') {
+      return reply.code(403).send({
+        errorCode: 'OPERATOR_MUTATIONS_DISABLED',
+        message: 'Mutating operator workflows are disabled. Set TOOLKIT_ALLOW_OPERATOR_MUTATIONS=1 to enable file copies.',
+      });
+    }
     const body = asObject(request.body);
     if (!body) {
       return reply.code(400).send({ errorCode: 'INVALID_BODY' });
@@ -561,6 +567,12 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
   });
 
   app.post('/api/tools/immich/status', async (request, reply) => {
+    if (process.env.TOOLKIT_ENABLE_OPERATOR_API_CALLS !== '1') {
+      return reply.code(403).send({
+        errorCode: 'OPERATOR_API_CALLS_DISABLED',
+        message: 'Token-bearing API calls are disabled in the web console. Set TOOLKIT_ENABLE_OPERATOR_API_CALLS=1 on the server to enable.',
+      });
+    }
     const body = asObject(request.body);
     if (!body) {
       return reply.code(400).send({ errorCode: 'INVALID_BODY' });
@@ -585,6 +597,18 @@ export function buildServer(options: BuildServerOptions = {}): ServerBundle {
   });
 
   app.post('/api/tools/mealie/preload', async (request, reply) => {
+    if (process.env.TOOLKIT_ENABLE_OPERATOR_API_CALLS !== '1') {
+      return reply.code(403).send({
+        errorCode: 'OPERATOR_API_CALLS_DISABLED',
+        message: 'Token-bearing API calls are disabled in the web console. Set TOOLKIT_ENABLE_OPERATOR_API_CALLS=1 on the server to enable.',
+      });
+    }
+    if (process.env.TOOLKIT_ALLOW_OPERATOR_MUTATIONS !== '1') {
+      return reply.code(403).send({
+        errorCode: 'OPERATOR_MUTATIONS_DISABLED',
+        message: 'Mutating operator workflows are disabled. Set TOOLKIT_ALLOW_OPERATOR_MUTATIONS=1 to enable recipe preloading.',
+      });
+    }
     const body = asObject(request.body);
     if (!body) {
       return reply.code(400).send({ errorCode: 'INVALID_BODY' });

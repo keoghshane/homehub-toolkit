@@ -428,6 +428,7 @@ export interface BudgetIntelResponse {
   recentTransactions: number;
   uncategorizedTotal: number;
   existingRuleCount: number;
+  walFileDetected: boolean;
   accounts: AccountReconciliation[];
   duplicates: DuplicateCandidatePair[];
   suggestedRules: SuggestedBudgetRule[];
