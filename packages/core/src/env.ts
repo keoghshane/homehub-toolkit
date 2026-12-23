@@ -24,7 +24,7 @@ export interface EnvVarSpec {
 }
 
 /**
- * 4-tier environment schema for client-hub-template v1.2.0 (a9c1ba7) — 45 keys (41 audited v1.1.x + 4 Homebox v1.2.0).
+ * 4-tier environment schema for client-hub-template v1.2.0 (a9c1ba7) — 47 keys (41 audited v1.1.x + 6 Homebox v1.2.0).
  */
 export const DEFAULT_ENV_SCHEMA: readonly EnvVarSpec[] = [
   // Tier 1: Required (Compose :? secrets + HUB_DOMAIN required for live tailscale-serve.sh & derived URLs)
@@ -60,7 +60,9 @@ export const DEFAULT_ENV_SCHEMA: readonly EnvVarSpec[] = [
   { key: 'ACTUAL_UPLOAD_FILE_SIZE_LIMIT_MB', tier: 'optional', secret: false },
   { key: 'MEALIE_ALLOW_SIGNUP', tier: 'optional', secret: false },
   { key: 'HBOX_OPTIONS_ALLOW_REGISTRATION', tier: 'optional', secret: false },
-  { key: 'HBOX_OPTIONS_ALLOW_ANALYTICS', tier: 'optional', secret: false, defaultValue: 'false' },
+  { key: 'HBOX_WEB_MAX_UPLOAD_SIZE', tier: 'optional', secret: false },
+  { key: 'HBOX_LOG_LEVEL', tier: 'optional', secret: false },
+  { key: 'HBOX_LOG_FORMAT', tier: 'optional', secret: false },
   { key: 'BACKREST_HOSTNAME', tier: 'optional', secret: false },
   { key: 'BACKREST_LOCAL_REPOS_DIR', tier: 'optional', secret: false },
   { key: 'HOUSEHOLD_NAME', tier: 'optional', secret: false },

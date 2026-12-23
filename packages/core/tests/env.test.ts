@@ -212,12 +212,13 @@ describe('env.ts parser and 4-tier validator', () => {
     );
   });
 
-  it('classifies all 45 client-hub-template v1.2.0 (a9c1ba7) keys with zero unclassified and passes minimal required set', () => {
-    assert.equal(DEFAULT_ENV_SCHEMA.length, 45);
+  it('classifies all 47 client-hub-template v1.2.0 (a9c1ba7) keys with zero unclassified and passes minimal required set', () => {
+    assert.equal(DEFAULT_ENV_SCHEMA.length, 47);
     const schemaKeys = new Set(DEFAULT_ENV_SCHEMA.map((s) => s.key));
-    assert.equal(schemaKeys.size, 45);
+    assert.equal(schemaKeys.size, 47);
+    assert.equal(classifyEnvKey('HBOX_OPTIONS_ALLOW_ANALYTICS'), 'unclassified');
 
-    const all45Env = [
+    const all47Env = [
       'HUB_DOMAIN=hub.synthetic.example',
       `IMMICH_DB_PASSWORD=${SYNTHETIC_SECRET_SENTINELS[0]}`,
       `PAPERLESS_DB_PASSWORD=${SYNTHETIC_SECRET_SENTINELS[1]}`,
@@ -250,7 +251,9 @@ describe('env.ts parser and 4-tier validator', () => {
       'ACTUAL_UPLOAD_FILE_SIZE_LIMIT_MB=20',
       'MEALIE_ALLOW_SIGNUP=false',
       'HBOX_OPTIONS_ALLOW_REGISTRATION=false',
-      'HBOX_OPTIONS_ALLOW_ANALYTICS=false',
+      'HBOX_WEB_MAX_UPLOAD_SIZE=10',
+      'HBOX_LOG_LEVEL=info',
+      'HBOX_LOG_FORMAT=text',
       'BACKREST_HOSTNAME=clienthub-test',
       'BACKREST_LOCAL_REPOS_DIR=/srv/hub/backups',
       'HOUSEHOLD_NAME=SyntheticHub',
@@ -265,7 +268,7 @@ describe('env.ts parser and 4-tier validator', () => {
       'HUB_GIT_BRANCH=main',
     ].join('\n');
 
-    const fullReport = validateEnv(parseEnvContent(all45Env));
+    const fullReport = validateEnv(parseEnvContent(all47Env));
     assert.equal(fullReport.valid, true);
     assert.deepEqual(fullReport.presentKeysByTier.unclassified, []);
     const totalClassified =
@@ -273,7 +276,7 @@ describe('env.ts parser and 4-tier validator', () => {
       fullReport.presentKeysByTier.optional.length +
       fullReport.presentKeysByTier['feature-dependent'].length +
       fullReport.presentKeysByTier.derived.length;
-    assert.equal(totalClassified, 45);
+    assert.equal(totalClassified, 47);
 
     // Minimal required-only set (includes HBOX_AUTH_API_KEY_PEPPER)
     const minimalEnv = [
