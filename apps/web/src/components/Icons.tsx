@@ -4,23 +4,45 @@ export interface IconProps {
   strokeWidth?: number;
 }
 
-export function BrandMarkIcon({ size = 30, className, strokeWidth = 1.8 }: IconProps) {
+export function BrandMarkIcon({ size = 34, className }: IconProps) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 32 32"
+      viewBox="0 0 40 40"
       fill="none"
-      stroke="currentColor"
-      strokeWidth={strokeWidth}
-      strokeLinecap="round"
-      strokeLinejoin="round"
       className={className}
       aria-hidden="true"
     >
-      <path d="M5 14.5 16 5.5l11 9" />
-      <path d="M7.5 12.5V25a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2V12.5" />
-      <path d="M18.6 13.4a3 3 0 0 0-3.9 3.9l-2.6 2.6a1.1 1.1 0 1 0 1.5 1.5l2.6-2.6a3 3 0 0 0 3.9-3.9l-1.5 1.5-1.5-1.5 1.5-1.5Z" />
+      {/* Outer house frame & chimney — Deep Evergreen */}
+      <path
+        d="M5 18.5 20 5.5l6.5 5.6V8h4.5v7l4 3.5"
+        stroke="var(--brand-evergreen, #1F3A32)"
+        strokeWidth="2.8"
+        strokeLinecap="square"
+        strokeLinejoin="miter"
+      />
+      <path
+        d="M9 17.5V34.5h22V17.5"
+        stroke="var(--brand-evergreen, #1F3A32)"
+        strokeWidth="2.8"
+        strokeLinecap="square"
+        strokeLinejoin="miter"
+      />
+      {/* Inner roof arch chevron — Warm Cedar */}
+      <path
+        d="M12.5 34.5V20.5L20 13.5l7.5 7v14"
+        stroke="var(--brand-cedar, #C27D48)"
+        strokeWidth="2.4"
+        strokeLinecap="square"
+        strokeLinejoin="miter"
+      />
+      {/* Centered evergreen pine tree — Deep Evergreen */}
+      <path
+        d="M20 17.5 16.4 23h2l-3 4.8h2.3l-2.6 4.2h9.8l-2.6-4.2h2.3l-3-4.8h2L20 17.5Z"
+        fill="var(--brand-evergreen, #1F3A32)"
+      />
+      <rect x="19" y="31.5" width="2" height="3.2" fill="var(--brand-evergreen, #1F3A32)" />
     </svg>
   );
 }

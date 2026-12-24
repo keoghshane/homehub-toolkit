@@ -272,10 +272,10 @@ export function App() {
     <div className="ops-layout">
       <aside className="sidebar" aria-label="Operator Navigation">
         <div className="sidebar-brand">
-          <BrandMarkIcon size={30} className="brand-mark" />
+          <BrandMarkIcon size={34} className="brand-mark" />
           <div className="brand-title">
-            <span>HomeHub</span>
-            <span>Toolkit</span>
+            <span>HomeKeep</span>
+            <span className="brand-subtitle">Toolkit</span>
           </div>
         </div>
 
@@ -379,6 +379,10 @@ export function App() {
             <span>Settings</span>
           </button>
         </nav>
+
+        <div className="sidebar-tagline">
+          Pacific Northwest • Built to Keep
+        </div>
       </aside>
 
       <div className="main-column">
